@@ -32,6 +32,9 @@ REPO = "Yum0Rin/cx-downloader"
 UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
       "(KHTML, like Gecko) Chrome/152.0.0.0 Safari/537.36")
 HERE = os.path.dirname(os.path.abspath(__file__))
+# 只收三平台的可执行产物，别把 latest.json 之类也写进清单
+# （下载端 cx_download.asset_matches_platform 会再按当前平台挑一次）
+ASSET_SUFFIXES = ("-windows.exe", "-macos", "-linux")
 
 
 def fetch_release(tag: str | None, timeout: int) -> dict:
@@ -53,7 +56,7 @@ def build_manifest(rel: dict, asset_base: str = "") -> dict:
     for a in rel.get("assets") or []:
         name = str(a.get("name") or "").strip()
         gh = str(a.get("browser_download_url") or "").strip()
-        if not gh or not name.lower().endswith(".exe"):
+        if not gh or not any(name.lower().endswith(sfx) for sfx in ASSET_SUFFIXES):
             continue
         digest = str(a.get("digest") or "").strip()
         sha = digest.split(":", 1)[1] if digest.startswith("sha256:") else ""

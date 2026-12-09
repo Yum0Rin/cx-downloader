@@ -40,22 +40,35 @@ REQUIRED_CORE_ATTRS = [
     "fetch_course_name_robust", "fetch_course_list", "course_time_status",
     "parse_mirror_urls", "check_exe_package", "check_update",
     "MIRROR_PRIORITY_SEC",
+    "platform_tag", "asset_matches_platform", "asset_source",
+    "pick_update_urls", "pick_release_page", "UPDATE_SOURCE_KEYS",
 ]
 
-# 合成样例（不是真实 Release）：验证「境外不通时走境内清单」的解析链路
-MANIFEST_SAMPLE = {
-    "version": "9.9.9",
-    "tag": "v9.9.9",
-    "name": "v9.9.9",
-    "body": "合成样例，仅用于自检",
-    "url": "https://example.invalid/releases",
-    "assets": [
-        {"name": "cx-downloader-v9.9.9-windows.exe",
-         "url": "https://example.invalid/cx.exe",
-         "size": 15575745,
-         "sha256": "00" * 32},
-    ],
+# 合成样例（不是真实 Release）：验证「境外不通时走境内清单」的解析链路，
+# 顺带验按当前平台、按用户选定源挑地址。三平台各给两条地址（境内在前、GitHub 在后）。
+MIRROR_BASE = "https://gitee.com/yum0rin/cx-downloader-update/releases/download"
+GITHUB_BASE = "https://github.com/Yum0Rin/cx-downloader/releases/download"
+ASSET_NAMES = {
+    "windows": "cx-downloader-v9.9.9-windows.exe",
+    "macos": "cx-downloader-v9.9.9-macos",
+    "linux": "cx-downloader-v9.9.9-linux",
 }
+
+
+def manifest_sample() -> dict:
+    assets = []
+    for name in ASSET_NAMES.values():
+        for base in (MIRROR_BASE, GITHUB_BASE):
+            assets.append({"name": name, "url": f"{base}/v9.9.9/{name}",
+                           "size": 15575745, "sha256": "00" * 32})
+    return {
+        "version": "9.9.9",
+        "tag": "v9.9.9",
+        "name": "v9.9.9",
+        "body": "合成样例，仅用于自检",
+        "url": "https://example.invalid/releases",
+        "assets": assets,
+    }
 
 # 章节页附件解析的回归样例：学习通现网三种写法混排（objectid 是占位值）。
 # 第一、二条是同一个 objectid 的重复 data（新版外层容器 + 内层 iframe 各带一份），
@@ -183,15 +196,34 @@ def _check_update_logic(rep: Report):
         rep.bad(f"parse_mirror_urls 抛异常: {e!r}")
 
     try:
-        info = core._release_info(MANIFEST_SAMPLE, "1.4.4", "境内更新清单")
+        sample = manifest_sample()
+        info = core._release_info(sample, "1.4.4", "境内更新清单")
+        mine = ASSET_NAMES[core.platform_tag()]
+        want = [f"{MIRROR_BASE}/v9.9.9/{mine}", f"{GITHUB_BASE}/v9.9.9/{mine}"]
         if (info and info["version"] == "9.9.9"
-                and info["asset_urls"] == ["https://example.invalid/cx.exe"]
+                and info["asset_urls"] == want
                 and info["asset_digest"] == "sha256:" + "00" * 32
                 and info["source"] == "境内更新清单"):
-            rep.ok("境内清单解析：版本 / 下载地址 / sha256 / 来源都正确")
+            rep.ok(f"境内清单解析：版本 / 本平台资产（{mine}）/ sha256 / 来源都正确")
         else:
             rep.bad(f"境内清单解析异常：{info}")
-        stale = dict(MANIFEST_SAMPLE, version="1.0.0", tag="v1.0.0")
+        auto = core.pick_update_urls(info, "auto")
+        mir = core.pick_update_urls(info, "mirror")
+        ghu = core.pick_update_urls(info, "github")
+        if (auto == want
+                and len(mir) == 1 and core.asset_source(mir[0]) == "mirror"
+                and len(ghu) == 1 and core.asset_source(ghu[0]) == "github"):
+            rep.ok("更新下载源挑选：自动按清单顺序，境内 / GitHub 各只留自己那条")
+        else:
+            rep.bad(f"更新下载源挑选异常：auto={auto} mirror={mir} github={ghu}")
+        pm = core.pick_release_page(info, "mirror")
+        pg = core.pick_release_page(info, "github")
+        if (pm == "https://gitee.com/yum0rin/cx-downloader-update/releases/tag/v9.9.9"
+                and pg == "https://github.com/Yum0Rin/cx-downloader/releases/tag/v9.9.9"):
+            rep.ok("Release 页按选定源生成，浏览器下载会落到对应站点")
+        else:
+            rep.bad(f"Release 页挑选异常：mirror={pm} github={pg}")
+        stale = dict(sample, version="1.0.0", tag="v1.0.0")
         if core._release_info(stale, "1.4.4", "x") is None:
             rep.ok("旧版本清单不会误报更新")
         else:

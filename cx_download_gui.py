@@ -360,8 +360,14 @@ COOKIE_HINT = (
     "4. 在 Request Headers 里找到 Cookie: 那一整行，全选复制\n"
     "5. 回来点「粘贴」，再重新扫描\n\n"
     "注意：Cookie 会过期，过一阵要重新弄一次。\n"
-    "装了 Firefox 的话不用管这个 —— 工具会自动读它的登录态。\n\n"
-    "手动 Cookie 优先于 Firefox。浏览器里换了账号，就点「换号」清掉它再扫；\n"
+    "装了 Firefox 的话一般不用管这个 —— 工具会自动读它的登录态。\n"
+    "粘过一次 Cookie 之后要注意一件事：手动 Cookie 的优先级高于 Firefox，\n"
+    "它过期后会**一直盖住**浏览器里还活着的那份，你在浏览器里重新登录也不生效。\n"
+    "现在扫描会挨个试这几份登录态，日志会写出「这次生效的是哪一份」；\n"
+    "看到「手动 Cookie：服务端不认」就点「换号」清掉它，别长期靠自动回退。\n"
+    "另外手贴时务必走上面 Network 请求标头那条路 ——\n"
+    "Console 里 document.cookie 复制不到 HttpOnly 的票据，粘了照样不通。\n\n"
+    "浏览器里换了账号，就点「换号」清掉它再扫；\n"
     "下面那行会显示当前账号姓名，扫出来的东西不对时先看是不是号不对。"
 )
 LOGIN_HELP = (
@@ -378,7 +384,15 @@ LOGIN_HELP = (
     "     3. 刷新页面，点任意一条 chaoxing.com 的请求\n"
     "     4. 在 Request Headers 里找到 Cookie: 那一整行，全选复制\n"
     "     5. 回来点下面的「从剪贴板粘贴 Cookie」，再重新扫描\n\n"
-    "Cookie 会过期，过一阵要重新弄一次。"
+    "Cookie 会过期，过一阵要重新弄一次。\n\n"
+    "「能看到账号名」不等于能扫课 —— 学习通的登录态不是一套，是一堆：\n"
+    "账号页那半边还活着、课程接口那半边已经不认了，是很常见的情况。\n\n"
+    "还有一条最容易踩：粘过的手动 Cookie 优先级高于 Firefox，\n"
+    "它过期后会一直盖住浏览器里还活着的那份，于是出现"
+    "「浏览器里登录着、工具却说没登录」，而且在浏览器里重新登录也不管用。\n"
+    "现在扫描会把 手动 / Firefox 实时 / Firefox 磁盘 挨个试一遍，"
+    "日志里会写「这次生效的是哪一份」；\n"
+    "看到「手动 Cookie：服务端不认」就点「换号」把它清掉。"
 )
 SKIP_HINT = (
     "开启后，本地已有且「内容相同」的文件会被自动跳过。\n\n"
@@ -425,6 +439,9 @@ LEVELS_HINT = (
 
 MODE_LABELS = {"仅原件": "orig", "原件 + PDF": "both", "仅 PDF": "pdf"}
 MODE_BY_VALUE = {v: k for k, v in MODE_LABELS.items()}
+# 更新下载源：值 ↔ 界面文案，值定义在 core.UPDATE_SOURCE_KEYS
+UPDATE_SOURCE_BY_VALUE = dict(core.UPDATE_SOURCE_KEYS)
+UPDATE_SOURCE_BY_LABEL = {v: k for k, v in core.UPDATE_SOURCE_KEYS.items()}
 # 视频两种取法：转码 mp4 是学习通压过的（几十 MB），原件是老师上传的那份（几百 MB）
 VIDEO_MODES = ("转码 mp4", "原件")
 CONCURRENCY = ["1", "2", "4", "6", "8", "12", "16"]
@@ -1248,9 +1265,12 @@ class App(ctk.CTk):
         self._last_scan_sig = ""
         self._last_scan_ts = 0.0
         self._fx_cookie_count = 0             # 本机 Firefox 里 chaoxing cookie 的条数
+        self._fx_ticket_brief = ""            # 这些票的分组结论（登录态那一行用）
         self._live_cookie = ""                # 从运行中 Firefox 读到的实时 Cookie
         self._account_name = ""               # 当前登录态对应的账号姓名（取不到就是空）
         self._account_pending = False         # 是否已有一个取账号名的后台请求在跑
+        self._auth_invalid = False            # 服务器明确表示没登录
+        self._auth_used = ""                  # 这次实际生效的登录态来源（回退时非空）
         self._scan_login_failed = False       # 本次扫描是否因登录态中断
         self._checking_local = False          # 当前这轮是不是「扫描/检查」而不是普通下载
         self._scanning_all = False            # 当前这轮是不是「全部课程」
@@ -1267,7 +1287,7 @@ class App(ctk.CTk):
         self.outdir.trace_add("write", lambda *_: self._update_preview())
         self._refresh_firefox_cookies()
         self._update_auth_label()
-        self.cookie.trace_add("write", lambda *_: self._update_auth_label())
+        self.cookie.trace_add("write", self._on_cookie_edited)
         self.after(300, self._probe_live_cookie)
         self.after(600, self._fetch_account_name_async)
         self.after(800, self._restore_queue)
@@ -1352,7 +1372,9 @@ class App(ctk.CTk):
                 pass
         # 选中态是靠变量算出来的，变量被外部改过时这里一并同步
         # 选项态是控件自绘的，跟随外部主题时得手动同步
-        for tg in (getattr(self, "tg_appearance", None), getattr(self, "tg_mode", None)):
+        for tg in (getattr(self, "tg_appearance", None),
+                   getattr(self, "tg_mode", None),
+                   getattr(self, "tg_source", None)):
             if tg is None:
                 continue
             try:
@@ -1637,6 +1659,23 @@ class App(ctk.CTk):
             font=ctk.CTkFont(FONT, 11), text_color=pair("muted"),
         ).pack(fill="x", padx=16, pady=(2, 0))
 
+        # 同一个包境内镜像 / GitHub 各有一条地址，走哪边由用户定，不偷偷换源
+        ctk.CTkLabel(wrap, text="更新下载源", anchor="w",
+                     font=ctk.CTkFont(FONT, 12), text_color=pair("text"),
+                     ).pack(fill="x", padx=16, pady=(12, 0))
+        src_var = ctk.StringVar(value=UPDATE_SOURCE_BY_VALUE.get(
+            str(load_settings().get("update_source") or "auto"), "自动"))
+        self.tg_source = ToggleGroup(
+            wrap, values=list(core.UPDATE_SOURCE_KEYS.values()),
+            variable=src_var,
+            command=lambda _v=None: self.after(60, self._restyle_for_theme))
+        self.tg_source.pack(anchor="w", padx=16, pady=(4, 0))
+        ctk.CTkLabel(
+            wrap, text="「自动」按清单顺序逐个回退；选定单一源后，该源没有这个平台的包就不再换源。",
+            anchor="w", justify="left", wraplength=520,
+            font=ctk.CTkFont(FONT, 11), text_color=pair("muted"),
+        ).pack(fill="x", padx=16, pady=(2, 0))
+
         row_offline = ctk.CTkFrame(wrap, fg_color="transparent")
         row_offline.pack(fill="x", padx=16, pady=(8, 0))
         self._btn(row_offline, "从本地文件更新…", self._import_local_exe,
@@ -1702,6 +1741,8 @@ class App(ctk.CTk):
             d["appearance"] = self.appearance.get()
             d["scan_cache"] = bool(self.scan_cache.get())
             d["update_mirrors"] = box_mirrors.get("1.0", "end").strip()
+            d["update_source"] = UPDATE_SOURCE_BY_LABEL.get(
+                src_var.get(), "auto")
             save_settings(d)
             self.accent = self._accent_pick
             if restart:
@@ -1773,10 +1814,17 @@ class App(ctk.CTk):
         t = re.sub(r"\n{3,}", "\n\n", t).strip()
         return t[:limit] + ("…" if len(t) > limit else "")
 
+    def _update_pref(self) -> str:
+        """用户选的更新下载源：auto / mirror / github。"""
+        return str(load_settings().get("update_source") or "auto")
+
     def _show_update(self):
         info = getattr(self, "_update_info", None)
         if not info or not self._update_info:
             return
+        pref = self._update_pref()
+        urls = core.pick_update_urls(info, pref)
+        page = core.pick_release_page(info, pref)
         dlg = ctk.CTkToplevel(self)
         dlg.title(f"发现新版本 v{info['version']}")
         dlg.configure(fg_color=pair("page"))
@@ -1810,9 +1858,11 @@ class App(ctk.CTk):
 
         can_auto = (sys.platform.startswith("win")
                     and getattr(sys, "frozen", False)
-                    and bool(info.get("asset_url")))
+                    and bool(urls))
         self._upd_dlg = dlg
         self._upd_info = info
+        self._upd_urls = urls
+        self._upd_page = page
 
         row = ctk.CTkFrame(wrap, fg_color="transparent")
         row.pack(fill="x", padx=16, pady=(12, 4))
@@ -1821,12 +1871,11 @@ class App(ctk.CTk):
                 row, "一键更新", lambda: self._auto_update(info, dlg), width=110)
         else:
             self._upd_btn = self._btn(
-                row, "下载新版本", lambda: webbrowser.open(info["url"]),
-                width=110)
+                row, "下载新版本", lambda: webbrowser.open(page), width=110)
         self._upd_btn.pack(side="left")
         if can_auto:
             self._btn(row, "浏览器下载",
-                      lambda: webbrowser.open(info["url"]),
+                      lambda: webbrowser.open(page),
                       width=96).pack(side="left", padx=(8, 0))
         self._btn(row, "稍后再说", dlg.destroy, width=88).pack(side="right")
 
@@ -1855,20 +1904,25 @@ class App(ctk.CTk):
         self._upd_pb.set(0)
         self._upd_pb.pack(fill="x", pady=(2, 0))
 
+        src_name = core.UPDATE_SOURCE_KEYS.get(pref, "自动")
         if can_auto:
             hint = (
                 f"一键更新：下载 v{info['version']} 的 Windows exe，退出后自动覆盖并重启。\n"
-                f"本次版本信息来源：{info.get('source') or 'GitHub'}"
-                f"（共 {len(info.get('asset_urls') or [])} 个下载地址，会逐个尝试）。\n"
+                f"本次版本信息来源：{info.get('source') or 'GitHub'}；"
+                f"下载源设置：{src_name}"
+                f"（共 {len(urls)} 个地址，会逐个尝试）。\n"
                 "设置、登录态、下载队列都会保留，不用重新配置。\n"
                 "装在 Program Files 等目录需要管理员权限，否则会提示替换失败；"
                 "失败时新版本会留在临时目录，按提示手动复制即可。\n"
                 "「稍后再说」下次启动仍会提醒；「不再提示此版本」只忽略这一个版本。")
         else:
             hint = (
-                "浏览器下载后，用新的程序文件替换当前这份即可（设置会保留）。\n"
-                "「稍后再说」下次启动仍会提醒；「不再提示此版本」只忽略这一个版本。\n"
-                "忽略后仍可在「设置 → 关于 → 检查更新」里手动查看和更新。")
+                ("所选下载源没有这个平台的包，改用浏览器下载；"
+                 "可在「设置 → 关于 → 更新下载源」切回「自动」。\n"
+                 if pref != "auto" and not urls else "")
+                + "浏览器下载后，用新的程序文件替换当前这份即可（设置会保留）。\n"
+                  "「稍后再说」下次启动仍会提醒；「不再提示此版本」只忽略这一个版本。\n"
+                  "忽略后仍可在「设置 → 关于 → 检查更新」里手动查看和更新。")
         # wraplength 按逻辑像素给就行：CTkLabel 内部会自己乘缩放
         ctk.CTkLabel(
             wrap, text=hint, anchor="w", justify="left", wraplength=520,
@@ -1885,12 +1939,16 @@ class App(ctk.CTk):
 
     def _auto_update(self, info: dict, dlg):
         """下载 Release 里的 Windows exe，退出后由批处理覆盖自身并重启。"""
+        page = getattr(self, "_upd_page", "") or info.get("url") or core.RELEASES_URL
         if not (sys.platform.startswith("win") and getattr(sys, "frozen", False)):
-            webbrowser.open(info.get("url") or core.RELEASES_URL)
+            webbrowser.open(page)
             return
-        asset = info.get("asset_url") or ""
-        if not asset:
-            webbrowser.open(info.get("url") or core.RELEASES_URL)
+        urls = list(getattr(self, "_upd_urls", []) or [])
+        if not urls:
+            # 选定源没有 Windows 包：不偷偷换源，交回浏览器让用户自己取
+            self.log("所选更新下载源没有这个版本的包，已打开 Release 页；"
+                     "可在「设置 → 关于 → 更新下载源」改成「自动」", "warn")
+            webbrowser.open(page)
             return
         try:
             self._upd_btn.configure(state="disabled", text="下载中…")
@@ -1900,9 +1958,9 @@ class App(ctk.CTk):
             pass
 
         def work():
-            urls = list(info.get("asset_urls") or [])
-            if not urls:
-                urls = [asset]
+            pref = self._update_pref()
+            self.q.put(("update_stage",
+                        "下载源：" + UPDATE_SOURCE_BY_VALUE.get(pref, "自动")))
             tmp = os.path.join(
                 tempfile.gettempdir(),
                 f"cx-downloader-{info['version']}-new.exe")
@@ -2669,21 +2727,62 @@ class App(ctk.CTk):
         except Exception:  # noqa: BLE001
             pass
 
+    def _on_cookie_edited(self, *_):
+        # 手动 Cookie 换了就是换了一份凭证，之前服务器判的"失效"不再适用
+        self._auth_invalid = False
+        self._update_auth_label()
+
+    def _note_effective_cookie(self, used: str, primary: str):
+        """记录这次真正生效的登录态来源，回写到「登录态」那一行。
+
+        手贴 Cookie 过期时界面原本会一直显示「手动 Cookie」是绿的，
+        而实际干活的是 Firefox 那份 —— 不写出来，用户就会去研究那份没在用的。
+        """
+        self._auth_used = "" if used == primary else (used or "")
+        if self._auth_used:
+            # 账号名必须跟着生效的那份票报，否则报的是过期那份的号
+            for ck, src in self._cookie_candidates():
+                if src == used:
+                    self._account_name = ""
+                    self._account_pending = False   # 换成按生效那份票重查，别被上一轮挡掉
+                    self._fetch_account_name_async(ck)
+                    break
+        self._update_auth_label()
+
     def _update_auth_label(self):
+        """「登录态」那一行：可用宽度只有 ~690px，超了会被卡片右边缘裁掉。
+
+        所以按优先级取舍 —— 失效 > 哪份票在干活 > 票的细节 > 账号名，
+        细节（几项、缺哪组票、每张票的名字）一律写进日志，不塞进行里。
+        """
         if not hasattr(self, "lbl_auth"):
             return
         who = f" · 账号 {self._account_name}" if self._account_name else ""
         manual = self.cookie.get().strip()
+        used = getattr(self, "_auth_used", "")
+        invalid = bool(getattr(self, "_auth_invalid", False))
         if manual:
-            txt, color = f"登录态：手动 Cookie（{len(manual)} 字符）{who}", pair("ok")
+            src = "手动 Cookie"
+            detail = f"（{core.cookie_count(manual)} 项{core.cookie_ticket_brief(manual)}）"
         elif self._live_cookie:
-            txt, color = f"登录态：Firefox 实时{who}", pair("ok")
+            src, detail = "Firefox 实时", ""
         elif self._fx_cookie_count:
-            txt = (f"登录态：本机 Firefox（{self._fx_cookie_count} 条 chaoxing cookie）{who}")
-            color = pair("ok")
+            src = "本机 Firefox"
+            detail = f"（{self._fx_cookie_count} 条{self._fx_ticket_brief}）"
         else:
-            txt = "登录态：无 —— 扫描会拿到登录页，点左边 ⓘ 看怎么弄"
+            src, detail = "无 —— 扫描会拿到登录页，点左边 ⓘ 看怎么弄", ""
+        if invalid:
+            txt = f"登录态：{src} —— 已失效：重新登录后点「换号」"
             color = pair("primary")
+        elif used:
+            txt = f"登录态：实际用的是{used}（{src} 那份被服务端拒了）"
+            color = pair("ok")
+        elif detail:
+            txt = f"登录态：{src}{detail}{who}"
+            color = pair("primary") if src == "无" else pair("ok")
+        else:
+            txt = f"登录态：{src}{who}"
+            color = pair("primary") if src == "无" else pair("ok")
         self.lbl_auth.configure(text=txt, text_color=color)
 
     def _probe_live_cookie(self):
@@ -2711,18 +2810,22 @@ class App(ctk.CTk):
 
     def _refresh_firefox_cookies(self):
         try:
-            _, rows = core.load_firefox_cookies()
+            header, rows = core.load_firefox_cookies()
             self._fx_cookie_count = len(rows)
+            # 分组结论要留着显示：答疑时对方只会发截图，「3 条」什么都看不出，
+            # 「3 条，缺会话票」才判得出来是半死登录态（明细在日志的候选那一行）。
+            self._fx_ticket_brief = core.cookie_ticket_brief(header)
         except Exception:  # noqa: BLE001
             self._fx_cookie_count = 0
+            self._fx_ticket_brief = ""
 
-    def _fetch_account_name_async(self):
+    def _fetch_account_name_async(self, cookie: str | None = None):
         """后台问一句「当前登录态是哪个号」，回来再更新标签。
 
         手动 Cookie 和 Firefox 登录态可能不是同一个账号，界面上不报名字就分不清，
         扫出来东西不对时很容易误判成「老师没传」。
         """
-        cookie, _ = self._resolve_cookie()
+        cookie = cookie or self._resolve_cookie()[0]
         if not cookie:
             self._account_name = ""
             self._update_auth_label()
@@ -2732,10 +2835,17 @@ class App(ctk.CTk):
         self._account_pending = True
 
         def work():
+            bad = False
             try:
                 name = core.fetch_account_name(cookie, 12)
+            except core.LoginRequired:
+                name, bad = "", True       # 页面正常但号是空的 = 没登录
             except Exception:  # noqa: BLE001
                 name = ""
+            if bad:
+                self._auth_invalid = True
+            # 取到名字**不能**当成「登录态没问题」：账号页那半边活着、课程接口那半边
+            # 已经过期是最常见的情况，在这里洗绿会把上一轮扫描判定的失效抹掉。
             self.q.put(("account", name))
 
         threading.Thread(target=work, daemon=True).start()
@@ -2830,6 +2940,14 @@ class App(ctk.CTk):
             ).pack(fill="x")
             return
 
+        ctk.CTkLabel(
+            body, text=("点某个账号 = 把这一刻读到的 cookie 粘进「Cookie」框，"
+                        "以后浏览器里重新登录不会自动跟上；\n"
+                        "拿不准就用下面「用 Firefox 自动」，每次扫描现读浏览器。"),
+            anchor="w", justify="left", font=ctk.CTkFont(FONT, 12),
+            text_color=pair("muted"), wraplength=430,
+        ).pack(fill="x", pady=(0, 8))
+
         for a in accts:
             name = a.get("name") or "未识别姓名"
             src = a.get("profile_name") or "Firefox"
@@ -2841,7 +2959,7 @@ class App(ctk.CTk):
             self._btn(body, label, lambda a=a, label=label: use(a["cookie"], label),
                       width=430, anchor="w").pack(fill="x", pady=2)
 
-        if not any(a.get("live") for a in accts) and sys.platform.startswith("win"):
+        if not any(a.get("live") for a in accts):
             self._btn(body, "让 Firefox 开启实时读取（会重启浏览器）",
                       self._restart_firefox_for_live,
                       width=430, anchor="w").pack(fill="x", pady=(8, 2))
@@ -2851,12 +2969,25 @@ class App(ctk.CTk):
                   anchor="w").pack(fill="x", pady=(6, 2))
 
     def _find_firefox_exe(self) -> str:
-        cands = [
-            os.path.join(os.environ.get("PROGRAMFILES", r"C:\Program Files"),
-                         "Mozilla Firefox", "firefox.exe"),
-            os.path.join(os.environ.get("PROGRAMFILES(X86)", r"C:\Program Files (x86)"),
-                         "Mozilla Firefox", "firefox.exe"),
-        ]
+        if sys.platform.startswith("win"):
+            cands = [
+                os.path.join(os.environ.get("PROGRAMFILES", r"C:\Program Files"),
+                             "Mozilla Firefox", "firefox.exe"),
+                os.path.join(os.environ.get("PROGRAMFILES(X86)", r"C:\Program Files (x86)"),
+                             "Mozilla Firefox", "firefox.exe"),
+            ]
+        elif sys.platform == "darwin":
+            home = os.path.expanduser("~")
+            cands = [
+                "/Applications/Firefox.app/Contents/MacOS/firefox",
+                os.path.join(home, "Applications", "Firefox.app",
+                             "Contents", "MacOS", "firefox"),
+            ]
+        else:
+            cands = [
+                "/usr/lib/firefox/firefox", "/usr/bin/firefox",
+                "/snap/bin/firefox", "/usr/local/bin/firefox",
+            ]
         for c in cands:
             if os.path.isfile(c):
                 return c
@@ -2868,8 +2999,9 @@ class App(ctk.CTk):
         if not exe:
             messagebox.showinfo(
                 "没找到 Firefox",
-                "没找到 firefox.exe。可以手动这样启动它：\n"
-                "firefox.exe --marionette --remote-debugging-port",
+                "没找到 Firefox 程序。可以手动这样启动它：\n"
+                "firefox --marionette --remote-debugging-port\n\n"
+                "或者按上面的说明，直接把浏览器里的 Cookie 粘进来。",
             )
             return
         if not messagebox.askokcancel(
@@ -2880,8 +3012,12 @@ class App(ctk.CTk):
         ):
             return
         try:
-            subprocess.run(["taskkill", "/IM", "firefox.exe"],
-                           capture_output=True, timeout=20)
+            if sys.platform.startswith("win"):
+                subprocess.run(["taskkill", "/IM", "firefox.exe"],
+                               capture_output=True, timeout=20)
+            else:
+                subprocess.run(["pkill", "-x", "firefox"],
+                               capture_output=True, timeout=20)
         except Exception:  # noqa: BLE001
             pass
         time.sleep(2.5)
@@ -3031,6 +3167,57 @@ class App(ctk.CTk):
             return fx, "Firefox Cookie"
         return None, "无"
 
+    def _cookie_candidates(self) -> list[tuple[str, str]]:
+        """按优先级列出所有登录态来源 (cookie, 来源名)，内容相同的只留第一个。
+
+        手动 Cookie 排最前是刻意的（用户明确粘的那份就是他想要的号），但它一旦过期
+        就会**永久盖住浏览器里还活着的登录态** —— 用户在浏览器里重新登录也不生效。
+        所以调用方要按这个顺序逐个试，不能只拿第一份。
+        """
+        cands: list[tuple[str, str]] = []
+        manual = self.cookie.get().strip()
+        if manual:
+            cands.append((manual, "手动 Cookie"))
+        live = getattr(self, "_live_cookie", "")
+        if live:
+            cands.append((live, "Firefox 实时"))
+        fx = core.firefox_cookie_header()
+        if fx:
+            cands.append((fx, "Firefox Cookie"))
+        uniq: list[tuple[str, str]] = []
+        seen: set[str] = set()
+        for ck, src in cands:
+            if ck in seen:
+                continue
+            seen.add(ck)
+            uniq.append((ck, src))
+        return uniq
+
+    def _try_with_cookies(self, cands, say, fn):
+        """用候选登录态逐个跑 fn(cookie)，第一个没被服务端拒的就用它。
+
+        返回 (结果, 生效来源名)。全被拒时抛最后一个 LoginRequired；
+        非登录类异常直接上抛 —— 换一份票不会让「链接不对 / 网络断了」变好。
+        """
+        last: core.LoginRequired | None = None
+        primary = cands[0][1] if cands else ""
+        for i, (ck, src) in enumerate(cands):
+            try:
+                got = fn(ck)
+            except core.LoginRequired as e:
+                last = e
+                nxt = "，换下一份登录态…" if i + 1 < len(cands) else "，后面没有可试的了"
+                say(f"{src}：服务端不认（{e}）{nxt}", "dim")
+                continue
+            if src != primary:
+                say(f"这次生效的是「{src}」—— 排在前面的那份已经被服务端拒了", "dim")
+            # 登录态那一行由界面线程改，这里只投递事件
+            self.q.put(("cookie_used", (src, primary)))
+            return got, src
+        if last is not None:
+            raise last
+        raise core.LoginRequired("没有可用的登录态")
+
     def _collect_jobs(self) -> list[tuple[str, str, str, str | None, bool]]:
         """汇总要真正下载的任务: (类型, 载荷, 保存目录, 文件名提示, 是否覆盖)。
 
@@ -3085,9 +3272,9 @@ class App(ctk.CTk):
             )
             return
 
-        cookie, src = self._resolve_cookie()
+        cands = self._cookie_candidates()
         # 课程页必须要登录态；纯预览链接/objectid 不需要，所以只在有课程页时拦
-        if urls and not cookie:
+        if urls and not cands:
             self.log("登录态：无 —— 课程页扫描需要登录，已弹出获取说明", "err")
             self._update_auth_label()
             self._show_login_help()
@@ -3102,11 +3289,13 @@ class App(ctk.CTk):
         self.btn_start.configure(state="disabled")
         self.lbl.configure(text="扫描中…", text_color=pair("muted"))
         self.log(f"\n开始扫描：{len(urls)} 个课程页 + {len(oids)} 个单独文件", "head")
-        self.log(f"登录态: {src}", "dim")
+        self.log("登录态候选（按顺序试，第一个服务端认的就用它）：" +
+                 (" → ".join(f"{s} {core.describe_cookie(c, True)}" for c, s in cands)
+                  if cands else "无（这批链接不需要登录）"), "dim")
 
         self.scan_worker = threading.Thread(
             target=self._run_scan,
-            args=(urls, oids, cookie, base,
+            args=(urls, oids, cands, base,
                   MODE_LABELS.get(self.mode.get(), "orig") == "pdf",
                   self._lv_flags()),
             daemon=True,
@@ -3120,8 +3309,8 @@ class App(ctk.CTk):
         if self.worker and self.worker.is_alive():
             messagebox.showinfo("提示", "正在下载，等下载结束再扫描。")
             return
-        cookie, src = self._resolve_cookie()
-        if not cookie:
+        cands = self._cookie_candidates()
+        if not cands:
             self.log("登录态：无 —— 列出全部课程需要登录，已弹出获取说明", "err")
             self._update_auth_label()
             self._show_login_help()
@@ -3131,17 +3320,47 @@ class App(ctk.CTk):
         self.btn_start.configure(state="disabled")
         self.lbl.configure(text="读取课程列表…", text_color=pair("muted"))
         self.log("\n读取账号全部课程…", "head")
-        self.log(f"登录态: {src}", "dim")
+        self.log("登录态候选（按顺序试，第一个服务端认的就用它）：" +
+                 " → ".join(f"{src} {core.describe_cookie(ck, True)}" for ck, src in cands),
+                 "dim")
         self.scan_worker = threading.Thread(
-            target=self._run_list_courses, args=(cookie,), daemon=True)
+            target=self._run_list_courses, args=(cands,), daemon=True)
         self.scan_worker.start()
 
-    def _run_list_courses(self, cookie):
+    def _run_list_courses(self, cands):
+        def say(msg, tag="dim"):
+            self.q.put(("scan_log", (msg, tag)))
+
         try:
-            courses = core.fetch_course_list(cookie, self.timeout,
-                                             include_history=True)
+            courses, used = self._try_with_cookies(
+                cands, say,
+                lambda ck: core.fetch_course_list(ck, self.timeout,
+                                                  include_history=True))
+            if used != cands[0][1]:
+                say("那份被拒的登录态还留在设置里，会继续盖住浏览器里还活着的那份："
+                    "点「换号」清掉它，以后就不用每次都靠自动回退", "warn")
             self.q.put(("course_list", courses))
-        except core.LoginRequired:
+        except core.LoginRequired as e:
+            # 这一步拿到的往往不是登录页，而是接口自己的
+            # {"status":false,"errorMsg":"请重新登录"}，把服务器原话写出来，别让人猜。
+            tried = " / ".join(src for _, src in cands)
+            self.q.put(("scan_log",
+                        (f"课程列表接口不认这份登录态（试了 {len(cands)} 份：{tried}）"
+                         f" —— 服务器原话：{e}", "err")))
+            # 把「缺哪组票」写出来：远程答疑只会收到截图，这一行就是诊断依据
+            gaps = [f"{src}：{core.cookie_ticket_note(ck)}"
+                    for ck, src in cands if core.cookie_ticket_note(ck)]
+            if gaps:
+                self.q.put(("scan_log", "；".join(gaps), "dim"))
+            self.q.put(("scan_log",
+                        ("能看到账号名只说明账号页那半边还活着，课程接口那半边已经不认了 —— "
+                         "学习通的登录态不是一套，是一堆", "dim")))
+            self.q.put(("scan_log",
+                        ("办法①：浏览器里退出学习通再重新登录一次，然后点「换号」→"
+                         "「让 Firefox 开启实时读取」（会重启 Firefox）", "dim")))
+            self.q.put(("scan_log",
+                        ("办法②：手贴 Cookie 必须从 F12 → Network 的请求标头复制整条 Cookie:；"
+                         "Console 里 document.cookie 复制不到 HttpOnly 的票据，粘了照样不通", "dim")))
             self.q.put(("need_login", None))
             self.q.put(("scan_done", None))
         except Exception as e:  # noqa: BLE001
@@ -3154,8 +3373,16 @@ class App(ctk.CTk):
         self.btn_start.configure(state="normal")
         self.lbl.configure(text="就绪", text_color=pair("muted"))
         if not courses:
-            messagebox.showinfo("没有课程", "账号里没读到课程，检查登录态后再试。")
+            messagebox.showinfo(
+                "没有课程",
+                "接口正常返回了，只是这个账号的课程列表是空的 —— "
+                "这种情况才是真的没课。\n\n"
+                "如果你确定有课，那是登录态只活了一半（能看到账号名不代表能扫课）：\n"
+                "在浏览器里退出学习通再重新登录一次，回来点「换号」→「让 Firefox 开启实时读取」。")
             return
+        # 接口正常返回了课程 = 这份登录态是活的
+        self._auth_invalid = False
+        self._update_auth_label()
         self._open_course_picker(courses)
 
     def _open_course_picker(self, courses):
@@ -3326,8 +3553,8 @@ class App(ctk.CTk):
         dlg.geometry(f"{w}x{h}+{max(20, x)}+{max(20, y)}")
 
     def _start_course_check(self, courses):
-        cookie, src = self._resolve_cookie()
-        if not cookie:
+        cands = self._cookie_candidates()
+        if not cands:
             self.log("登录态：无 —— 检查课程需要登录，已弹出获取说明", "err")
             self._show_login_help()
             return
@@ -3343,12 +3570,13 @@ class App(ctk.CTk):
         self.btn_start.configure(state="disabled")
         self.lbl.configure(text=f"检查 {len(courses)} 门课…", text_color=pair("muted"))
         self.log(f"\n开始检查 {len(courses)} 门课", "head")
-        self.log(f"登录态: {src}", "dim")
+        self.log("登录态候选（按顺序试，第一个服务端认的就用它）：" +
+                 " → ".join(f"{s} {core.describe_cookie(c)}" for c, s in cands), "dim")
         self.scan_worker = threading.Thread(
-            target=self._run_scan_all, args=(courses, cookie, base), daemon=True)
+            target=self._run_scan_all, args=(courses, cands, base), daemon=True)
         self.scan_worker.start()
 
-    def _run_scan_all(self, courses, cookie, base):
+    def _run_scan_all(self, courses, cands, base):
         def say(msg, tag="dim"):
             self.q.put(("scan_log", (msg, tag)))
 
@@ -3360,8 +3588,10 @@ class App(ctk.CTk):
                        f"courseid={c.get('courseid')}&clazzid={c.get('clazzid')}"
                        f"&cpi={c.get('cpi')}&ut=s")
                 try:
-                    rep = core.check_local_course(
-                        cookie, url, base, self.timeout, progress=lambda m: say(m))
+                    rep, used = self._try_with_cookies(
+                        cands, say,
+                        lambda ck: core.check_local_course(
+                            ck, url, base, self.timeout, progress=lambda m: say(m)))
                 except core.LoginRequired:
                     self.q.put(("need_login", None))
                     continue
@@ -3380,14 +3610,21 @@ class App(ctk.CTk):
             say(f"检查出错：{e}", "err")
         self.q.put(("scan_done", None))
 
-    def _run_scan(self, urls, oids, cookie, base, pdf_only=False,
+    def _run_scan(self, urls, oids, cands, base, pdf_only=False,
                   lv=(True, False, False, False)):
         def say(msg, tag="dim"):
             self.q.put(("scan_log", (msg, tag)))
 
+        def ck_of(pairs, src):
+            for c, s in pairs:
+                if s == src:
+                    return c
+            return (pairs[0][0] if pairs else "")
+
         try:
             use_cache = bool(self.scan_cache.get())
-            if urls and not cookie:
+            eff_ck = cands[0][0] if cands else ""
+            if urls and not cands:
                 say("没读到登录态 —— 请先在 Firefox 登录学习通，"
                     "或把浏览器的 Cookie 粘到「Cookie」框里", "err")
             for u in urls:
@@ -3397,27 +3634,15 @@ class App(ctk.CTk):
                     say("不是可识别的课程页链接（URL 里需要 courseid 与 clazzid）", "err")
                     continue
                 try:
-                    rep = core.check_local_course(
-                        cookie, u, base, self.timeout,
-                        progress=lambda m: say(m), use_cache=use_cache)
+                    rep, used = self._try_with_cookies(
+                        cands, say,
+                        lambda ck: core.check_local_course(
+                            ck, u, base, self.timeout,
+                            progress=lambda m: say(m), use_cache=use_cache))
+                    eff_ck = ck_of(cands, used)
                 except core.LoginRequired:
-                    # 手动 Cookie 经常是几天前粘的，早过期了；自动退到 Firefox 再试
-                    fb = self._live_cookie or core.firefox_cookie_header()
-                    if fb and fb != cookie:
-                        say("手动 Cookie 失效，改用 Firefox 登录态重试…", "dim")
-                        try:
-                            rep = core.check_local_course(
-                                fb, u, base, self.timeout,
-                                progress=lambda m: say(m), use_cache=use_cache)
-                        except core.LoginRequired:
-                            self.q.put(("need_login", None))
-                            continue
-                        except Exception as e:  # noqa: BLE001
-                            say(f"检查失败：{e}", "err")
-                            continue
-                    else:
-                        self.q.put(("need_login", None))
-                        continue
+                    self.q.put(("need_login", None))
+                    continue
                 except Exception as e:  # noqa: BLE001
                     say(f"检查失败：{e}", "err")
                     continue
@@ -3435,7 +3660,7 @@ class App(ctk.CTk):
 
             for oid in oids:
                 try:
-                    d = core.describe_object(cookie, oid, self.timeout)
+                    d = core.describe_object(eff_ck, oid, self.timeout)
                 except Exception as e:  # noqa: BLE001
                     say(f"{oid} 取信息失败：{e}", "err")
                     continue
@@ -3446,6 +3671,9 @@ class App(ctk.CTk):
         self.q.put(("scan_done", None))
 
     def _on_scan_files(self, course: str, subdir: str, files: list[dict]):
+        if files:
+            # 接口真吐出附件了 = 这份登录态能用，恢复登录态那一行
+            self._auth_invalid = False
         for f in files:
             name = f.get("name") or f.get("objectid") or f.get("url") or "未命名"
             # 来源由分组头表达，这里只写 分组 / 章节 · 文件名
@@ -3502,9 +3730,16 @@ class App(ctk.CTk):
             self.log(f"完成：{n} 个文件（已有 {same}、有更新 {updated}、未下载 {missing}）。"
                      f"勾选后点「开始下载」。", "head")
         elif self._scan_login_failed:
-            self.log("扫描中断：先把登录态弄好，再点「扫描」重试。", "err")
+            self.log("扫描中断：登录态被服务端拒了。浏览器里退出学习通再重新登录一次，"
+                     "回来点「换号」重选账号，然后再点「扫描」。", "err")
         else:
-            self.log("扫描完成，但没找到任何附件。", "err")
+            # 「能扫但什么都没有」最常见的成因是登录态只活了一半：课程页打得开、
+            # 章节卡片返回的却是登录页，抓不到附件也不报错。指个方向，别让人以为老师没传。
+            self.log(
+                "扫描完成，但没找到任何附件。可能是这门课确实没有课件，"
+                "也可能是登录态只够打开课程页、读不到章节卡片 —— "
+                "翻上面「登录态候选：…」那一行，看每份票各有哪几张；"
+                "浏览器里重新登录一次再点「换号」重选，能排除掉后者。", "err")
 
         special_names = [f.get("name") or "" for f in self._special_pending]
         special_total = sum(int(f.get("length") or 0)
@@ -3716,9 +3951,12 @@ class App(ctk.CTk):
                     self._finish()
                 elif kind == "scan_log":
                     self.log(payload[0], payload[1])
+                elif kind == "cookie_used":
+                    self._note_effective_cookie(payload[0], payload[1])
                 elif kind == "account":
                     self._account_pending = False
-                    self._account_name = payload or ""
+                    # 已判定登录态失效时，别让晚到的账号名把它洗绿
+                    self._account_name = "" if self._auth_invalid else (payload or "")
                     self._update_auth_label()
                 elif kind == "accounts":
                     self._fill_accounts(payload)
@@ -3767,7 +4005,10 @@ class App(ctk.CTk):
                 elif kind == "need_login":
                     self._scan_login_failed = True
                     self._account_name = ""          # 登录态已经失效，别再挂着旧名字
-                    self.log("登录态失效 —— 服务器返回的是登录页，已弹出获取说明", "err")
+                    # 服务器已经明说没登录，这一行就不能再是绿色 —— 界面上「能不能扫」
+                    # 只有这行字是线索，绿灯 + 扫不到最误导人（macOS 用户就是这么卡住的）。
+                    self._auth_invalid = True
+                    self.log("登录态失效 —— 服务器不认这份登录态，已弹出获取说明", "err")
                     self._refresh_firefox_cookies()
                     self._update_auth_label()
                     self._show_login_help()

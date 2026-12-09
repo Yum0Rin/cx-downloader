@@ -99,7 +99,7 @@ UA = (
     "(KHTML, like Gecko) Chrome/152.0.0.0 Safari/537.36"
 )
 
-__version__ = "1.4.8"
+__version__ = "1.4.10"
 GITHUB_REPO = "Yum0Rin/cx-downloader"
 GITHUB_URL = f"https://github.com/{GITHUB_REPO}"
 RELEASES_URL = f"{GITHUB_URL}/releases/latest"
@@ -610,6 +610,84 @@ def firefox_cookie_header(profile: str | None = None) -> str:
     return cookie_header_from_rows(rows)
 
 
+# 学习通这几张票决定了能不能扫到东西。注意 **JSESSIONID 不是必需的**：
+# 实测只带 UID/_uid/uname/p_auth_token/cx_p_token 这组（没有 JSESSIONID）也能扫出章节附件，
+# 所以别拿"缺 JSESSIONID"当判据去吓人，真正决定成败的是这份票有没有过期。
+IDENTITY_COOKIE_NAMES = ("UID", "_uid", "uname")
+# 用户实际报过的现象是「看得到账号名，扫描说没登录」，所以日志里要把这两组分开写。
+# **只是观察，不是判据**：缺哪张票都不代表一定扫不了，能不能用只有服务端知道
+# （JSESSIONID 就是被实测推翻的例子，别拿它吓人）。
+SESSION_COOKIE_NAMES = ("p_auth_token", "cx_p_token")
+
+
+def cookie_name_set(cookie: str | None) -> set[str]:
+    names: set[str] = set()
+    for seg in (cookie or "").split(";"):
+        seg = seg.strip()
+        if "=" in seg:
+            names.add(seg.split("=", 1)[0].strip())
+    return names
+
+
+def describe_cookie(cookie: str | None, with_names: bool = False) -> str:
+    """把这份 Cookie 说成人话：几条、关键的身份票在不在、（可选）都有哪些名字。
+
+    现场判断「是票过期还是根本没登录」全靠日志里这一行；答疑时对方只会发截图，
+    所以**名字比条数值钱** —— 「3 条」什么都说明不了，「3 条：UID/_uid/uname」
+    一眼就看出是只剩身份票、会话票没了。
+    """
+    names = cookie_name_set(cookie)
+    if not names:
+        return "0 项（空）"
+    miss = [n for n in IDENTITY_COOKIE_NAMES if n not in names]
+    txt = f"{len(names)} 项"
+    if miss:
+        txt += f"，没看到 {'/'.join(miss)}"
+    else:
+        txt += "，身份票齐"
+    if with_names:
+        txt += "（" + "/".join(sorted(names)) + "）"
+    return txt
+
+
+def cookie_ticket_note(cookie: str | None) -> str:
+    """一句话说明这份票「看着像什么状态」，取不到就返回空串。
+
+    只在「身份票在、会话票没读到」时开口 —— 这正是「账号名能看到、课扫不出来」
+    那种半死登录态的样子；说完还得让人去服务端验，不许写成结论。
+    """
+    names = cookie_name_set(cookie)
+    if not names:
+        return ""
+    if any(n for n in IDENTITY_COOKIE_NAMES if n not in names):
+        return ""
+    miss = [n for n in SESSION_COOKIE_NAMES if n not in names]
+    if miss:
+        return (f"没读到会话票 {'/'.join(miss)} —— 这种票常常是"
+                f"「账号名还能看到、课程接口不认」，浏览器里重新登录一次一般就补回来了")
+    return ""
+
+
+def cookie_count(cookie: str | None) -> int:
+    return len(cookie_name_set(cookie))
+
+
+def cookie_ticket_brief(cookie: str | None) -> str:
+    """给「登录态」那一行用的极短结论（这一行会被卡片宽度裁掉，字越少越好）。
+
+    明细（具体哪几张票）写进日志，行内只说分组缺不缺 —— 截图答疑时先看行，
+    要细节再翻日志。
+    """
+    names = cookie_name_set(cookie)
+    if not names:
+        return ""
+    if any(n not in names for n in IDENTITY_COOKIE_NAMES):
+        return "，缺身份票"
+    if any(n not in names for n in SESSION_COOKIE_NAMES):
+        return "，缺会话票"
+    return "，票齐"
+
+
 MARIONETTE_PORT = 2828
 
 
@@ -867,7 +945,12 @@ def fetch_account_name(cookie: str | None, timeout: int = 15) -> str:
         return ""
     m = (re.search(r'id="messageName"[^>]*\bvalue="([^"]*)"', page)
          or re.search(r'id="messageName"[^>]*>([^<]*)<', page))
-    return _clean(m.group(1)) if m else ""
+    name = _clean(m.group(1)) if m else ""
+    if not name and re.search(r'id="messageName"[^>]*\bvalue=""', page):
+        # 未登录时这个页面照样返回 200、照样有 messageName，只是字段全空 ——
+        # 不抛出来的话，界面会一边显示「登录态：Firefox」一边什么都扫不到。
+        raise LoginRequired("账号管理页是空的（未登录）")
+    return name
 
 
 def fetch_course_name(cookie: str | None, url: str, timeout: int) -> str:
@@ -929,6 +1012,11 @@ def fetch_course_list(cookie: str | None, timeout: int = 60,
         data = json.loads(page)
     except Exception as e:  # noqa: BLE001
         raise RuntimeError(f"课程列表不是 JSON：{e}") from e
+
+    # 没登录时这里同样是合法 JSON：{"result":0,"status":false,"errorMsg":"请重新登录"}。
+    # 不拦下来界面就只会报「账号里没读到课程」，把人往「老师没建课」上引。
+    if data.get("status") is False and not (data.get("channelList") or []):
+        raise LoginRequired(data.get("errorMsg") or data.get("msg") or "请重新登录")
 
     out: list[dict] = []
     seen: set[tuple[str, str]] = set()
@@ -1623,6 +1711,95 @@ def parse_mirror_urls(text: str) -> list[str]:
     return out
 
 
+# 更新下载源：清单里同一个 exe 通常有境内镜像和 GitHub 两条地址，
+# 用户可能想固定走某一边（境内快、或只信 GitHub），所以按域名归类。
+MIRROR_HOSTS = ("gitee.com",)
+GITHUB_HOSTS = ("github.com", "githubusercontent.com")
+# 设置项 update_source 的取值 → 界面文案（界面按这个顺序排）
+UPDATE_SOURCE_KEYS = {"auto": "自动", "mirror": "境内镜像", "github": "GitHub"}
+
+
+def _host_of(url: str) -> str:
+    try:
+        return urllib.parse.urlsplit(url).netloc.lower()
+    except Exception:  # noqa: BLE001 —— 地址怪异就当未知源
+        return ""
+
+
+def asset_source(url: str) -> str:
+    """按域名判定这条资产地址属于哪个源：mirror / github / other。"""
+    host = _host_of(url)
+    if any(k in host for k in MIRROR_HOSTS):
+        return "mirror"
+    if any(k in host for k in GITHUB_HOSTS):
+        return "github"
+    return "other"
+
+
+def release_page_of(url: str) -> str:
+    """资产下载地址 → 这一版 Release 的网页地址（给用户浏览器打开用）。"""
+    if "/releases/download/" not in url:
+        return url
+    head, rest = url.split("/releases/download/", 1)
+    tag = rest.split("/", 1)[0]
+    return f"{head}/releases/tag/{tag}"
+
+
+PLATFORM_TAGS = ("windows", "macos", "linux")
+
+
+def platform_tag() -> str:
+    """当前平台在产物名里用的标记。"""
+    if sys.platform.startswith("win"):
+        return "windows"
+    if sys.platform == "darwin":
+        return "macos"
+    return "linux"
+
+
+def asset_matches_platform(name: str = "", url: str = "") -> bool:
+    """这条 Release 资产是不是本平台该下的包。
+
+    产物名形如 cx-downloader-v1.4.8-windows.exe / -macos / -linux；
+    别平台的直接排除，清单里的 latest.json 之类也一并排除。
+    """
+    hay = f"{name} {url}".lower()
+    tag = platform_tag()
+    if any(other in hay for other in PLATFORM_TAGS if other != tag):
+        return False
+    if tag in hay:
+        return True
+    return tag == "windows" and ".exe" in hay
+
+
+def pick_update_urls(info: dict, pref: str = "auto") -> list[str]:
+    """按用户选的源挑下载地址。
+
+    pref：auto=清单原顺序逐个回退；mirror=只用境内镜像；github=只用 GitHub。
+    选定源没有地址时返回空列表，由调用方提示，不偷偷换源。
+    """
+    urls = [u for u in (info.get("asset_urls") or []) if u]
+    if pref == "mirror":
+        return [u for u in urls if asset_source(u) == "mirror"]
+    if pref == "github":
+        return [u for u in urls if asset_source(u) == "github"]
+    return urls
+
+
+def pick_release_page(info: dict, pref: str = "auto") -> str:
+    """「下载新版本 / 浏览器下载」要打开的 Release 页，按选定源挑。"""
+    pages: dict[str, str] = {}
+    for u in (info.get("asset_urls") or []):
+        if u:
+            pages.setdefault(asset_source(u), release_page_of(u))
+    if pref in ("mirror", "github") and pref in pages:
+        return pages[pref]
+    for key in ("mirror", "github"):
+        if key in pages:
+            return pages[key]
+    return info.get("url") or RELEASES_URL
+
+
 def _release_info(data: dict, current: str, source: str) -> dict | None:
     """GitHub Release JSON / 境内清单 → 统一的 info；不是新版本或格式不对返回 None。"""
     if not isinstance(data, dict):
@@ -1652,13 +1829,14 @@ def _release_info(data: dict, current: str, source: str) -> dict | None:
             if not u:
                 continue
             n = str(a.get("name") or "").strip()
-            if n and not n.lower().endswith(".exe"):
+            if n and not asset_matches_platform(n, u):
                 continue
             if not first:
                 first = a
             urls.append(u)
         elif isinstance(a, str) and a.strip():
-            urls.append(a.strip())
+            if asset_matches_platform("", a.strip()):
+                urls.append(a.strip())
     if urls:
         info["asset_urls"] = urls
         info["asset_url"] = urls[0]

@@ -7,6 +7,30 @@
   "published_at": "2026-11-27T06:41:15Z",
   "assets": [
     {
+      "name": "cx-downloader-v1.4.8-linux",
+      "size": 32255224,
+      "sha256": "91f70200520ae54ab089f0ba0490b9fce3278f0273ff85a20c9ea8f0a2e05b3a",
+      "url": "https://gitee.com/yum0rin/cx-downloader-update/releases/download/v1.4.8/cx-downloader-v1.4.8-linux"
+    },
+    {
+      "name": "cx-downloader-v1.4.8-linux",
+      "size": 32255224,
+      "sha256": "91f70200520ae54ab089f0ba0490b9fce3278f0273ff85a20c9ea8f0a2e05b3a",
+      "url": "https://github.com/Yum0Rin/cx-downloader/releases/download/v1.4.8/cx-downloader-v1.4.8-linux"
+    },
+    {
+      "name": "cx-downloader-v1.4.8-macos",
+      "size": 13807312,
+      "sha256": "d5d70e784dab791982feb8187727a8e279c0283b3d9d426d9a0c167fa0579595",
+      "url": "https://gitee.com/yum0rin/cx-downloader-update/releases/download/v1.4.8/cx-downloader-v1.4.8-macos"
+    },
+    {
+      "name": "cx-downloader-v1.4.8-macos",
+      "size": 13807312,
+      "sha256": "d5d70e784dab791982feb8187727a8e279c0283b3d9d426d9a0c167fa0579595",
+      "url": "https://github.com/Yum0Rin/cx-downloader/releases/download/v1.4.8/cx-downloader-v1.4.8-macos"
+    },
+    {
       "name": "cx-downloader-v1.4.8-windows.exe",
       "size": 15170752,
       "sha256": "40ae631fee67b9f94baf6d7a593a22d79722e12c4803256255a8f9e81720b447",

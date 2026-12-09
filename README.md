@@ -34,7 +34,7 @@
 | **目录层级可选** | 课程名 / 来源 / 分组 / 章节名，勾哪级建哪级，实时预览落点 |
 | **扫描缓存 + 并发** | 10 分钟内重复扫同一门课秒开；章节并发请求（24 章约 10 秒） |
 | **失败重试 + 队列恢复** | 失败项一键重试；任务和勾选状态自动保存，重开程序接着下 |
-| **自动更新** | 启动检查新版本；Windows 版可一键下载、校验、替换自身并重启（支持断点续传） |
+| **自动更新** | 启动检查新版本；Windows 版可一键下载、校验、替换自身并重启（支持断点续传）；下载可选境内镜像 / GitHub |
 | **设置页** | 主题色（色板 / 系统色盘）、外观、扫描缓存、检查更新、GitHub 入口 |
 | **支持作者** | 设置页角落的入口，点开并排显示微信 / 支付宝收款码（不自动弹窗） |
 
@@ -50,9 +50,9 @@
 | macOS | `cx-downloader-<版本>-macos` | 单文件可执行程序（不是 `.app`），按下面步骤在终端运行 |
 | Linux | `cx-downloader-<版本>-linux` | `chmod +x` 后运行；系统需有 `libtk8.6` / `libtcl8.6` |
 
-**GitHub 打不开或下载很慢**：Windows 版在 Gitee 上有镜像，直接到
-<https://gitee.com/yum0rin/cx-downloader-update/releases> 下载同名 exe；
-macOS / Linux 版目前只在 GitHub Release，需要翻到 GitHub 取。
+**GitHub 打不开或下载很慢**：三个平台的产物在 Gitee 上都有镜像，直接到
+<https://gitee.com/yum0rin/cx-downloader-update/releases> 下载同名文件即可，
+不需要登录 Gitee，也不需要翻到 GitHub。
 
 #### macOS 完整安装步骤（照着敲就行）
 
@@ -160,9 +160,19 @@ install -Dm644 packaging/cx-downloader.desktop ~/.local/share/applications/cx-do
 4. 回到工具点「粘贴」（直接粘整段请求头也行）
 
 > Cookie 会过期，过一阵需要重新弄一次。
+>
+> 提示分得很清楚：**「登录态失效」**= 服务器返回的是登录页 / 「请重新登录」，按上面两招补登录；
+> **「账号里没读到课程」**= 登录是好的，接口真的没返回课程。只有后者才需要去怀疑课本身。
 
 **多个账号**：点「换号」会列出实时 Cookie + 各 Firefox profile / 容器里的账号，选哪个用哪个。
 一个 profile 通常只保留一个号的登录态，想同时存多个号需要多个 profile / 容器。
+
+> **看「登录态」那一行**：它会写「票齐 / 缺会话票 / 缺身份票」，失效时直接写「已失效」；
+> 每张票的具体名字在日志的「登录态候选：…」那一行 —— 报障时请把**日志那一块**一起截图。
+>
+> 注意「换号」里点某个账号，等于把**这一刻**读到的 Cookie 粘进 Cookie 框：
+> 以后在浏览器里重新登录不会自动跟上，那份副本过期后还会盖住浏览器里活着的登录态。
+> 拿不准就选「用 Firefox 自动」，每次扫描现读浏览器。
 
 ![登录引导](docs/screenshot-login-20261025.png)
 
@@ -217,12 +227,12 @@ install -Dm644 packaging/cx-downloader.desktop ~/.local/share/applications/cx-do
 占用时，覆盖会失败。这时启动后会弹窗说明「没换成」，并给出新版本所在的临时路径 ——
 关闭程序后把那个 exe 复制覆盖原文件即可。也可以直接在更新弹窗点「浏览器下载」手动替换。
 
-**macOS / Linux / 源码运行**：弹窗里只有「下载新版本」，浏览器下载后自行替换；
-配置文件 `~/.cx_download_gui.json` 不受影响。
+**macOS / Linux / 源码运行**：弹窗里是「下载新版本」，打开的是**选定源**的 Release 页，
+浏览器下载后自行替换文件；配置文件 `~/.cx_download_gui.json` 不受影响。
 
 ### 用 Gitee 镜像更新（境外不通 / 下载卡住时用这个，最简单）
 
-本项目在 Gitee 上备了一份**现成的境内更新源**，你只需要填一次地址：
+本项目在 Gitee 上镜像了**三个平台**的产物，并备了一份**现成的境内更新源**，你只需要填一次地址：
 
 1. 打开「**设置 → 关于**」，在「境内更新源」框里粘贴这一行：
 
@@ -231,14 +241,22 @@ install -Dm644 packaging/cx-downloader.desktop ~/.local/share/applications/cx-do
    ```
 
 2. 保存设置，点「**检查更新**」——新版本信息会从 Gitee 读，比走 GitHub 快且稳。
-3. 弹窗里点「**一键更新**」。exe 同样优先从 **Gitee Release 附件**下载（境内直连），
-   下完校验大小和 sha256 后自动替换、重启，**设置、登录态、下载队列都保留**。
+3. Windows 打包版点「**一键更新**」：程序会自动从 Gitee Release 附件下载新 exe
+   （境内直连），下完校验大小和 sha256 后替换、重启，**设置、登录态、下载队列都保留**。
+   macOS / Linux 点「下载新版本」，浏览器打开的也是 Gitee 的 Release 页，下完自行替换文件。
+4. 想让下载**只走某一边**：在「设置 → 关于 → 更新下载源」里选
+   「**境内镜像**」或「**GitHub**」（默认「自动」= 境内优先，失败再换下一个）。
+   更新弹窗会写明这次用的是哪个源、有几个地址。
 
 之后每次有新版都不用再管，自动提醒 + 一键更新走的就是这个境内源。
 
-> 弹窗里的「**浏览器下载**」打开的是 Release 页（GitHub）。如果 GitHub 打不开，
-> 直接去上面的 Gitee 镜像仓库另存新 exe，再用「设置 → 关于 → 从本地文件更新…」
-> 选中它，同样会校验后自动替换。
+> **境内镜像不能断点续传**：Gitee 的 Release 附件会忽略分段请求，永远返回整个文件。
+> 所以选「境内镜像」时，下到一半断网得从头重下（同一次下载内的重试仍会接着下）。
+> 网络不稳就选「自动」，让它自己回退到 GitHub。
+
+> 弹窗里的「**浏览器下载**」打开的是**选定源**的 Release 页。如果两边都打不开，
+> 在能上网的设备上下载新文件，再用「设置 → 关于 → 从本地文件更新…」选中它，
+> 同样会校验后自动替换。
 
 macOS / Linux 用户这个源只帮你拿到版本说明和下载地址，仍需浏览器下载后自行替换文件。
 
@@ -273,9 +291,12 @@ macOS / Linux 用户这个源只帮你拿到版本说明和下载地址，仍需
 }
 ```
 
-- `assets` 里也可以直接写 URL 字符串（此时没有大小和摘要，只校验 PE 头）。
-- 多个 `assets` = 多个下载地址，会逐个回退。
+- 产物名要带平台标记：`-windows.exe` / `-macos` / `-linux`。客户端按当前平台挑对应的那条，
+  其它平台和 `latest.json` 之类的文件会被忽略。
+- `assets` 里也可以直接写 URL 字符串（此时没有大小和摘要，Windows 只校验 PE 头）。
+- 同一个包写多条 `assets` = 多个下载地址，按顺序逐个回退（境内在前、GitHub 在后）。
 - `sha256` 写不写都行；写了就按它校验，比只看大小更可靠。
+- 用户可在「设置 → 关于 → 更新下载源」把下载固定到境内或 GitHub。
 
 </details>
 
@@ -286,7 +307,8 @@ macOS / Linux 用户这个源只帮你拿到版本说明和下载地址，仍需
 只有自己托管时才需要下面的步骤。
 
 ```powershell
-# 1. 从 GitHub Release 生成清单，--asset-base 指向你的 Gitee Release 附件目录
+# 1. 从 GitHub Release 生成清单（GitHub API 抖动时用 --release-json 喂离线结果），
+#    --asset-base 指向你的 Gitee Release 附件目录
 python packaging/make_update_manifest.py `
   --tag v1.4.8 `
   --asset-base "https://gitee.com/<owner>/<repo>/releases/download/{tag}"
@@ -294,12 +316,13 @@ python packaging/make_update_manifest.py `
 
 ```bash
 # 2. 把 packaging/latest.json 推到 Gitee 仓库，再建同名 tag + Release，
-#    上传 exe 作为附件（Windows 产物名必须是 cx-downloader-<tag>-windows.exe）
+#    把三个平台产物都上传成附件（名字须是 cx-downloader-<tag>-windows.exe / -macos / -linux）
 ```
 
-- **15MB 的 exe 不能放仓库 raw**：Gitee 对公开仓库大于 10MB 的原始数据要求登录（403），
-  必须走 Release 附件。
-- `--asset-base` 会让清单输出同一 exe 的两个地址（Gitee 在前、GitHub 在后），下载器按顺序回退。
+- **十几 MB 的产物不能放仓库 raw**：Gitee 对公开仓库大于 10MB 的原始数据要求登录（403），
+  必须走 Release 附件。附件本身匿名可下，不需要用户登录 Gitee。
+- `--asset-base` 会让清单输出同一个包的两个地址（Gitee 在前、GitHub 在后），下载器按顺序回退。
+- Gitee 附件**忽略 `Range`**，一键更新的断点续传在境内源上会退化成整包重下，属已知取舍。
 - Gitee raw 有 60~300 秒缓存：同步后别立刻验证，或换个文件名绕开。
 - 清单同步完记得把 `packaging/latest.json` 一起提交回主仓库。
 
@@ -315,6 +338,7 @@ python packaging/make_update_manifest.py `
 | 现象 | 原因 / 解决 |
 | --- | --- |
 | 扫出来 0 个文件 / 提示需要登录 | 先解决登录态；课程链接要带 `enc` 参数 |
+| 「扫描全部课程」提示登录态失效 | Cookie 里缺登录票据（`JSESSIONID` 常只在浏览器内存里）：重新登录，或按「登录态」一节手贴 Cookie / 开实时读取 |
 | 视频扫不到 | 视频任务点默认跳过，去选项里打开「视频也下载」 |
 | 扫到的文件不是最新的 | 10 分钟扫描缓存；再点一次「扫描」强制刷新，或在设置里关掉缓存 |
 | 明明下过，重扫还是「新文件」 | 用「检查本地」：按课程名递归查整个课程文件夹，不受子目录层级影响；主名不中再按字节数兜底 |
