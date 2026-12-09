@@ -93,9 +93,9 @@ else
   if [ -f "$report" ]; then
     sed 's/^/  /' "$report"
   else
-    echo "  [警告] 没找到自检报告 $report（报告是唯一线索）" >&2
+    echo "  [警告] 没找到自检报告 ${report}（报告是唯一线索）" >&2
   fi
-  [ "$code" -eq 0 ] || fail "自检未通过（exit=$code），详见 $report"
+  [ "$code" -eq 0 ] || fail "自检未通过（exit=${code}），详见 ${report}"
   echo "  SELFTEST PASS"
 fi
 

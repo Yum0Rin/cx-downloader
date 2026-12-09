@@ -275,16 +275,19 @@ def _check_mirror_priority(rep: Report):
     import cx_download as core  # noqa: PLC0415
 
     orig = core._fetch_release
+    # 假清单必须用**当前平台**的产物名，否则 asset_matches_platform 在 mac/linux 上
+    # 一条都不认，_release_info 不带 asset_urls，这个用例会以 KeyError 失败（CI 上就是这样挂的）。
+    mine = ASSET_NAMES[core.platform_tag()]
     gh = {
         "version": "9.9.8", "tag": "v9.9.8",
-        "assets": [{"name": "cx.exe", "url": "https://github.example/cx.exe",
+        "assets": [{"name": mine, "url": f"https://github.example/{mine}",
                     "size": 1000000, "sha256": "11" * 32}],
     }
     mf = {
         "version": "9.9.9", "tag": "v9.9.9",
-        "assets": [{"name": "cx.exe", "url": "https://gitee.example/cx.exe",
+        "assets": [{"name": mine, "url": f"https://gitee.example/{mine}",
                     "size": 1000000, "sha256": "00" * 32},
-                   {"name": "cx.exe", "url": "https://github.example/cx.exe",
+                   {"name": mine, "url": f"https://github.example/{mine}",
                     "size": 1000000, "sha256": "00" * 32}],
     }
 
@@ -304,7 +307,7 @@ def _check_mirror_priority(rep: Report):
         info = core.check_update(mirrors=["https://mirror.example/latest.json"],
                                  current="1.4.4", timeout=2)
         if (info and info["source"] == "境内更新清单"
-                and len(info["asset_urls"]) == 2):
+                and len(info.get("asset_urls") or []) == 2):
             rep.ok("境内源优先：GitHub 先回也仍使用境内清单的两个下载地址")
         else:
             rep.bad(f"境内源没被优先：{info and info.get('source')} "
