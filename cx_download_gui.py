@@ -1920,8 +1920,11 @@ class App(ctk.CTk):
                 ("所选下载源没有这个平台的包，改用浏览器下载；"
                  "可在「设置 → 关于 → 更新下载源」切回「自动」。\n"
                  if pref != "auto" and not urls else "")
-                + "浏览器下载后，用新的程序文件替换当前这份即可（设置会保留）。\n"
-                  "「稍后再说」下次启动仍会提醒；「不再提示此版本」只忽略这一个版本。\n"
+                + ("macOS 下载的是 .zip，解压后把「超星文件下载器.app」拖进「应用程序」"
+                   "替换旧版即可（设置会保留）。\n"
+                   if sys.platform == "darwin" else
+                   "浏览器下载后，用新的程序文件替换当前这份即可（设置会保留）。\n")
+                + "「稍后再说」下次启动仍会提醒；「不再提示此版本」只忽略这一个版本。\n"
                   "忽略后仍可在「设置 → 关于 → 检查更新」里手动查看和更新。")
         # wraplength 按逻辑像素给就行：CTkLabel 内部会自己乘缩放
         ctk.CTkLabel(
@@ -2708,11 +2711,27 @@ class App(ctk.CTk):
         m = re.search(r"(?im)^\s*cookie\s*:\s*(.+)$", text)
         if m:
             text = m.group(1).strip()
-        text = " ".join(text.split())          # 折行、多余空白都压掉
-        if "=" not in text and not messagebox.askyesno(
-            "看着不像 Cookie",
-            "粘进来的内容里没有 = 号，可能不是 Cookie 请求头。\n确定要用它吗？",
-        ):
+        raw = " ".join(text.split())          # 折行、多余空白都压掉
+        text = core.sanitize_cookie_header(raw)
+        bad = core.cookie_unsafe_chars(raw)
+        dropped = len(core.cookie_name_set(raw)) - len(core.cookie_name_set(text))
+        if bad or dropped:
+            shown = " ".join(repr(c) for c in bad[:5])
+            if len(bad) > 5:
+                shown += " …"
+            self.log(
+                "Cookie 里有 HTTP 头发不出去的字符"
+                + (f"（{shown}）" if shown else "")
+                + f"，已清理（含这些字符的项已忽略，共少 {dropped} 项）；"
+                  "如果登录失败，请回浏览器 F12 重新完整复制 Cookie",
+                "warn",
+            )
+        if not text:
+            messagebox.showinfo(
+                "Cookie 不能发送",
+                "粘进来的内容里没有可用的 Cookie 键值对。\n"
+                "请从浏览器 F12 → Network 的请求标头里完整复制 Cookie 那一行。",
+            )
             return
         self.cookie.set(text)
         self.log(f"已填入手动 Cookie（{len(text)} 字符）", "ok")
@@ -2758,7 +2777,7 @@ class App(ctk.CTk):
         if not hasattr(self, "lbl_auth"):
             return
         who = f" · 账号 {self._account_name}" if self._account_name else ""
-        manual = self.cookie.get().strip()
+        manual = core.sanitize_cookie_header(self.cookie.get())
         used = getattr(self, "_auth_used", "")
         invalid = bool(getattr(self, "_auth_invalid", False))
         if manual:
@@ -2934,31 +2953,34 @@ class App(ctk.CTk):
             ctk.CTkLabel(
                 body, text=("Firefox 里没读到可用的学习通账号。\n"
                             "如果浏览器里明明登录着，可能是 Cookie 还没写盘：\n"
-                            "在 Firefox 里刷新一下学习通页面，或直接粘贴 Cookie。"),
+                            "在 Firefox 里刷新一下学习通页面，或直接粘贴 Cookie。\n"
+                            "下面仍可用「Firefox 自动」试一次（每次扫描现读浏览器）。"),
                 anchor="w", justify="left", font=ctk.CTkFont(FONT, 12),
                 text_color=pair("muted"), wraplength=430,
             ).pack(fill="x")
-            return
+        else:
+            ctk.CTkLabel(
+                body, text=("点某个账号 = 把这一刻读到的 cookie 粘进「Cookie」框，"
+                            "以后浏览器里重新登录不会自动跟上；\n"
+                            "拿不准就用下面「用 Firefox 自动」，每次扫描现读浏览器。"),
+                anchor="w", justify="left", font=ctk.CTkFont(FONT, 12),
+                text_color=pair("muted"), wraplength=430,
+            ).pack(fill="x", pady=(0, 8))
 
-        ctk.CTkLabel(
-            body, text=("点某个账号 = 把这一刻读到的 cookie 粘进「Cookie」框，"
-                        "以后浏览器里重新登录不会自动跟上；\n"
-                        "拿不准就用下面「用 Firefox 自动」，每次扫描现读浏览器。"),
-            anchor="w", justify="left", font=ctk.CTkFont(FONT, 12),
-            text_color=pair("muted"), wraplength=430,
-        ).pack(fill="x", pady=(0, 8))
+            for a in accts:
+                name = a.get("name") or "未识别姓名"
+                src = a.get("profile_name") or "Firefox"
+                if a.get("ctx") and not a.get("live"):
+                    src += " / 容器"
+                label = f"{name} · {src}"
+                if a.get("uid"):
+                    label += f"（UID {a['uid']}）"
+                self._btn(body, label, lambda a=a, label=label: use(a["cookie"], label),
+                          width=430, anchor="w").pack(fill="x", pady=2)
 
-        for a in accts:
-            name = a.get("name") or "未识别姓名"
-            src = a.get("profile_name") or "Firefox"
-            if a.get("ctx") and not a.get("live"):
-                src += " / 容器"
-            label = f"{name} · {src}"
-            if a.get("uid"):
-                label += f"（UID {a['uid']}）"
-            self._btn(body, label, lambda a=a, label=label: use(a["cookie"], label),
-                      width=430, anchor="w").pack(fill="x", pady=2)
-
+        # 这两个按钮不管有没有列出账号都要给：
+        # Firefox 只读到残缺票（没有 UID/_uid）时 accts 为空，2026-12-15 之前
+        # 这里直接 return，macOS 用户点「换号」就看不到「用 Firefox 自动」了。
         if not any(a.get("live") for a in accts):
             self._btn(body, "让 Firefox 开启实时读取（会重启浏览器）",
                       self._restart_firefox_for_live,
@@ -3156,7 +3178,7 @@ class App(ctk.CTk):
     # ---------------- 扫描 ----------------
     def _resolve_cookie(self) -> tuple[str | None, str]:
         """登录态：手动 Cookie 优先，其次读运行中 Firefox 的实时 Cookie，最后读磁盘。"""
-        manual = self.cookie.get().strip()
+        manual = core.sanitize_cookie_header(self.cookie.get())
         if manual:
             return manual, "手动 Cookie"
         live = getattr(self, "_live_cookie", "")
@@ -3175,7 +3197,7 @@ class App(ctk.CTk):
         所以调用方要按这个顺序逐个试，不能只拿第一份。
         """
         cands: list[tuple[str, str]] = []
-        manual = self.cookie.get().strip()
+        manual = core.sanitize_cookie_header(self.cookie.get())
         if manual:
             cands.append((manual, "手动 Cookie"))
         live = getattr(self, "_live_cookie", "")

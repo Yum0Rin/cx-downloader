@@ -13,6 +13,7 @@
 """
 
 import os
+import re
 import sys
 
 from PyInstaller.utils.hooks import collect_all
@@ -60,24 +61,76 @@ a = Analysis(
 
 pyz = PYZ(a.pure)
 
-exe = EXE(
-    pyz,
-    a.scripts,
-    a.binaries,
-    a.datas,
-    [],
-    name="超星文件下载器",
-    debug=False,
-    bootloader_ignore_signals=False,
-    strip=False,
-    upx=False,
-    runtime_tmpdir=None,
-    console=False,  # 无黑框；要排查启动期报错时临时改 True
-    disable_windowed_traceback=False,
-    argv_emulation=False,
-    target_arch=None,
-    codesign_identity=None,
-    entitlements_file=None,
-    # 图标按平台给（见文件头）；相对路径会按 SPECPATH 解析，写错会报 Icon input file not found
-    icon=_icon,
-)
+if sys.platform == "darwin":
+    # macOS：onedir + BUNDLE，产出 dist/超星文件下载器.app（双击即可打开）。
+    # onefile 在 mac 上只是一个无扩展名可执行文件，不能双击、也没有 .app 的图标/名称，
+    # 所以 mac 走 BUNDLE，其余平台保持 onefile。
+    _ver = "0.0.0"
+    try:
+        with open(os.path.join(SPECPATH, "cx_download.py"), encoding="utf-8") as _f:
+            _m = re.search(r'^__version__\s*=\s*"([^"]+)"', _f.read(), re.M)
+            if _m:
+                _ver = _m.group(1)
+    except OSError:
+        pass
+
+    exe = EXE(
+        pyz,
+        a.scripts,
+        [],
+        exclude_binaries=True,
+        name="超星文件下载器",
+        debug=False,
+        bootloader_ignore_signals=False,
+        strip=False,
+        upx=False,
+        console=False,  # 无黑框；要排查启动期报错时临时改 True
+        disable_windowed_traceback=False,
+        argv_emulation=False,
+        target_arch=None,
+        codesign_identity=None,
+        entitlements_file=None,
+        icon=_icon,
+    )
+    coll = COLLECT(
+        exe,
+        a.binaries,
+        a.datas,
+        strip=False,
+        upx=False,
+        name="超星文件下载器",
+    )
+    app = BUNDLE(
+        coll,
+        name="超星文件下载器.app",
+        icon=_icon,
+        bundle_identifier="com.yum0rin.cx-downloader",
+        version=_ver,
+        info_plist={
+            "NSHighResolutionCapable": True,
+            "LSMinimumSystemVersion": "10.15",
+            "CFBundleDisplayName": "超星文件下载器",
+        },
+    )
+else:
+    exe = EXE(
+        pyz,
+        a.scripts,
+        a.binaries,
+        a.datas,
+        [],
+        name="超星文件下载器",
+        debug=False,
+        bootloader_ignore_signals=False,
+        strip=False,
+        upx=False,
+        runtime_tmpdir=None,
+        console=False,  # 无黑框；要排查启动期报错时临时改 True
+        disable_windowed_traceback=False,
+        argv_emulation=False,
+        target_arch=None,
+        codesign_identity=None,
+        entitlements_file=None,
+        # 图标按平台给（见文件头）；相对路径会按 SPECPATH 解析，写错会报 Icon input file not found
+        icon=_icon,
+    )

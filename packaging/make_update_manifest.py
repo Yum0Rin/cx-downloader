@@ -34,7 +34,8 @@ UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
 HERE = os.path.dirname(os.path.abspath(__file__))
 # 只收三平台的可执行产物，别把 latest.json 之类也写进清单
 # （下载端 cx_download.asset_matches_platform 会再按当前平台挑一次）
-ASSET_SUFFIXES = ("-windows.exe", "-macos", "-linux")
+# macOS 自 1.4.11 起是 .app 压缩包（-macos.zip），同时保留旧的无扩展名产物名兼容老版本。
+ASSET_SUFFIXES = ("-windows.exe", "-macos", "-macos.zip", "-linux")
 
 
 def fetch_release(tag: str | None, timeout: int) -> dict:

@@ -2,6 +2,25 @@
 
 本项目所有值得记的变更都写在这里。版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [1.4.11] - 2026-12-15
+
+### 新增
+
+- **macOS 产物改为 `.app`**：Release 里的 macOS 包从无扩展名单文件改成
+  `cx-downloader-<版本>-macos.zip`，解压得到「超星文件下载器.app」，可拖进「应用程序」双击打开。
+  打包改用 PyInstaller `BUNDLE`（含 Info.plist 与 `app.icns` 图标），CI 用 `ditto` 压缩保留权限与签名。
+  Windows / Linux 仍是单文件。
+
+### 修复
+
+- **「换号」弹窗缺少「用 Firefox 自动」**：Firefox 只读到残缺票（没有 UID/_uid）时账号列表为空，
+  弹窗此前会直接结束，连「用 Firefox 自动」和「让 Firefox 开启实时读取」按钮都不显示。
+  现在这两个按钮始终显示。
+- **手动 Cookie 触发 `latin-1` 编码报错**：粘贴的 Cookie 混入非 ASCII 字符（如复制截断带上的 `…`）时，
+  发请求会抛出 `'latin-1' codec can't encode character '\u2026' ... ordinal not in range(256)`。
+  现在会按分号逐段检查，忽略含非法字符的项并在日志里提示（请求层对所有来源的 Cookie 统一兜底清洗），
+  不再中断扫描/课程列表读取；登录失败时会提示回浏览器重新完整复制 Cookie。
+
 ## [1.4.9] - 2026-11-27
 
 ### 新增

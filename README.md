@@ -47,78 +47,44 @@
 | 平台 | 文件 | 备注 |
 | --- | --- | --- |
 | Windows | `cx-downloader-<版本>-windows.exe` | 双击运行；PyInstaller 单文件包，杀软误报很常见，加白名单即可 |
-| macOS | `cx-downloader-<版本>-macos` | 单文件可执行程序（不是 `.app`），按下面步骤在终端运行 |
+| macOS | `cx-downloader-<版本>-macos.zip` | 解压得到「超星文件下载器.app」，拖进「应用程序」后双击运行；官方包为 arm64 |
 | Linux | `cx-downloader-<版本>-linux` | `chmod +x` 后运行；系统需有 `libtk8.6` / `libtcl8.6` |
 
 **GitHub 打不开或下载很慢**：三个平台的产物在 Gitee 上都有镜像，直接到
 <https://gitee.com/yum0rin/cx-downloader-update/releases> 下载同名文件即可，
 不需要登录 Gitee，也不需要翻到 GitHub。
 
-#### macOS 完整安装步骤（照着敲就行）
+#### macOS 完整安装步骤
 
-下载下来的是一个**没有扩展名的可执行文件**，macOS 不允许直接双击，需要从「终端」启动。
-下面每一步都用键盘**手动敲**，不要从网页或聊天里复制——复制常会带上反引号 `` ` `` 或
-看不到的空格，导致命令报错。
+**1. 解压**
 
-**1. 打开文件所在的文件夹**
+在访达里双击下载好的 `cx-downloader-<版本>-macos.zip`（版本号以你实际下载到的为准），
+会得到「超星文件下载器.app」。
 
-浏览器下载的文件一般在「下载 / Downloads」。在访达里进去，记下文件名，例如
-`cx-downloader-v1.4.8-macos`（版本名以你实际下载到的为准）。
+**2. 打开**
 
-**2. 打开终端**
+双击「超星文件下载器.app」就能用；也可以先把它拖进「应用程序」文件夹。
 
-按 `Command + 空格` 搜「终端」（Terminal），回车打开。
+首次打开若弹出「无法验证开发者 / 无法打开」，是 macOS 的 Gatekeeper 拦截（程序未签名），
+不是文件坏了，任选一种方式放行：
 
-**3. 进入下载文件夹**（敲完按回车）
-
-```bash
-cd ~/Downloads
-```
-
-**4. 给文件加执行权限**（只需做一次）
+- **方式 A**：关闭弹窗 → 在访达里**右键**「超星文件下载器.app」→「打开」→ 再点「打开」。
+  以后就不会再拦。
+- **方式 B**：终端里执行下面这行去掉隔离标记，再双击打开（报 `No such xattr` 可忽略）：
 
 ```bash
-chmod +x cx-downloader-v1.4.8-macos
+xattr -dr com.apple.quarantine "/Applications/超星文件下载器.app"
 ```
-
-> `+x` 和文件名之间**必须有一个空格**。写成 `chmod +xcx-downloader...`
-> 会报 `usage: chmod ...`，不会有其它后果，补上空格重敲即可。
-> 文件名可以只敲前几个字母后按 `Tab` 让终端自动补全，最保险。
-
-**5. 运行**
-
-```bash
-./cx-downloader-v1.4.8-macos
-```
-
-界面弹出来就成了。以后再打开，重复第 3、5 步即可，第 4 步不用再做。
-
-<details>
-<summary>第 5 步弹出「无法验证开发者 / 已损坏」的窗口怎么办</summary>
-
-这是 macOS 的 Gatekeeper 拦截，不是文件坏了。两种方式任选其一：
-
-- **方式 A**：点弹窗上的「完成」→ 到访达的「下载」里**右键**该文件 →「打开」→
-  再弹出的窗口里点「打开」。以后就不会再拦。
-- **方式 B**：终端里先执行下面这行去掉隔离标记，再重复第 5 步
-  （报 `No such xattr` 可忽略）：
-
-```bash
-xattr -d com.apple.quarantine cx-downloader-v1.4.8-macos
-```
-
-</details>
 
 <details>
 <summary>常见报错对照</summary>
 
 | 报错 | 原因 / 解决 |
 | --- | --- |
-| `usage: chmod ...` | `chmod +x` 后面漏了空格，或把反引号一起复制进去了。手动敲，加空格 |
-| `command not found: ls` / `no such file or directory` | 命令是从网页复制的，带了隐藏字符。手动敲 |
-| `no such file or directory: ./cx-downloader...` | 不在文件所在目录，或文件名敲错。重做第 3 步，用 `Tab` 补全文件名 |
+| 「无法打开，因为无法验证开发者」/「已损坏」 | Gatekeeper 拦截未签名程序：右键 →「打开」，或用上面的方式 B |
 | `Bad CPU type in executable` | 官方包是 **arm64**（Apple 芯片）。Intel Mac 请用下面的「方式二」跑源码 |
-| 扫描日志报 `CERTIFICATE_VERIFY_FAILED` / `self-signed certificate` | v1.4.8 起已内置修复，不用再手动设环境变量。老版本可临时用 `SSL_CERT_FILE=/etc/ssl/cert.pem ./cx-downloader-<版本>-macos` 启动 |
+| 扫描日志报 `CERTIFICATE_VERIFY_FAILED` / `self-signed certificate` | v1.4.8 起已内置修复，不用再手动设环境变量。老版本可临时用 `SSL_CERT_FILE=/etc/ssl/cert.pem` 启动 |
+| 日志报 `'latin-1' codec can't encode character '\u2026'` | v1.4.11 起会自动忽略含非 ASCII 字符（常见是复制时带上的 `…`）的 Cookie 项并给提示；请回浏览器 F12 重新完整复制 Cookie |
 
 </details>
 
@@ -291,8 +257,8 @@ macOS / Linux 用户这个源只帮你拿到版本说明和下载地址，仍需
 }
 ```
 
-- 产物名要带平台标记：`-windows.exe` / `-macos` / `-linux`。客户端按当前平台挑对应的那条，
-  其它平台和 `latest.json` 之类的文件会被忽略。
+- 产物名要带平台标记：`-windows.exe` / `-macos.zip` / `-linux`（旧版 macOS 裸二进制名 `-macos` 也仍认）。
+  客户端按当前平台挑对应的那条，其它平台和 `latest.json` 之类的文件会被忽略。
 - `assets` 里也可以直接写 URL 字符串（此时没有大小和摘要，Windows 只校验 PE 头）。
 - 同一个包写多条 `assets` = 多个下载地址，按顺序逐个回退（境内在前、GitHub 在后）。
 - `sha256` 写不写都行；写了就按它校验，比只看大小更可靠。
@@ -316,7 +282,7 @@ python packaging/make_update_manifest.py `
 
 ```bash
 # 2. 把 packaging/latest.json 推到 Gitee 仓库，再建同名 tag + Release，
-#    把三个平台产物都上传成附件（名字须是 cx-downloader-<tag>-windows.exe / -macos / -linux）
+#    把三个平台产物都上传成附件（名字须是 cx-downloader-<tag>-windows.exe / -macos.zip / -linux）
 ```
 
 - **十几 MB 的产物不能放仓库 raw**：Gitee 对公开仓库大于 10MB 的原始数据要求登录（403），
@@ -347,7 +313,8 @@ python packaging/make_update_manifest.py `
 | 「换号」里看不到刚登录的号 | 点「让 Firefox 开启实时读取」重启浏览器；或直接粘 Cookie |
 | Safari / Chrome 能自动读吗 | 不能，只自动读 Firefox；其它浏览器请手贴 Cookie |
 | macOS 提示已损坏 / 双击没反应 | 见「快速开始 → macOS 完整安装步骤」及 Gatekeeper 处理方式 |
-| macOS 报错 `usage: chmod` / `command not found` | 命令复制时带了反引号或隐藏字符；改为手动敲，`+x` 后留一个空格 |
+| macOS 装不了（官方包是 arm64） | Intel Mac 请用「方式二：跑源码」 |
+| 日志报 `'latin-1' codec can't encode character` | 手动 Cookie 里混进了非 ASCII 字符（常是复制时带上的 `…`）；v1.4.11 起会自动忽略坏项，重新从浏览器 F12 完整复制 Cookie 即可 |
 | macOS 扫描报 `CERTIFICATE_VERIFY_FAILED` | v1.4.8 起已内置修复；老版本临时加 `SSL_CERT_FILE=/etc/ssl/cert.pem` 启动 |
 
 ## 已知限制
@@ -357,7 +324,7 @@ python packaging/make_update_manifest.py `
 - **查重是「字节数 + 前 64KB md5」**：极端情况下可能误判，课件场景可忽略。
 - **不支持 Chrome / Edge 自动读 Cookie**：加密方案不稳定，而且读浏览器 cookie 库容易被杀软拦。
 - **自动读登录态只认 Firefox**，其它浏览器请手贴 Cookie。
-- **macOS 未打包成 `.app`**：能跑，但双击体验一般。
+- **macOS 包未签名、未公证**：首次打开要右键 →「打开」；官方包是 arm64，Intel Mac 请跑源码。
 - **Linux 包依赖系统 Tk 运行库**；极简发行版请改用源码方式。
 
 ## 命令行版

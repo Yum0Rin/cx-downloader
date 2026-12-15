@@ -42,6 +42,7 @@ REQUIRED_CORE_ATTRS = [
     "MIRROR_PRIORITY_SEC",
     "platform_tag", "asset_matches_platform", "asset_source",
     "pick_update_urls", "pick_release_page", "UPDATE_SOURCE_KEYS",
+    "sanitize_cookie_header",
 ]
 
 # 合成样例（不是真实 Release）：验证「境外不通时走境内清单」的解析链路，
@@ -50,7 +51,7 @@ MIRROR_BASE = "https://gitee.com/yum0rin/cx-downloader-update/releases/download"
 GITHUB_BASE = "https://github.com/Yum0Rin/cx-downloader/releases/download"
 ASSET_NAMES = {
     "windows": "cx-downloader-v9.9.9-windows.exe",
-    "macos": "cx-downloader-v9.9.9-macos",
+    "macos": "cx-downloader-v9.9.9-macos.zip",
     "linux": "cx-downloader-v9.9.9-linux",
 }
 

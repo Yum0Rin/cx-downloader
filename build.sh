@@ -10,7 +10,8 @@
 #   ./build.sh --python /path/to/python3
 #   ./build.sh --oids oid1,oid2     # 覆盖自检样例
 #
-# 产物：<脚本目录>/dist/超星文件下载器
+# 产物：<脚本目录>/dist/超星文件下载器      （Linux）
+#       <脚本目录>/dist/超星文件下载器.app  （macOS，PyInstaller BUNDLE）
 #
 # Windows 用同目录的 build.ps1，两者参数语义一致。
 
@@ -38,7 +39,14 @@ work="$here/build"
 spec="$here/cx-download.spec"
 icon="$here/app.ico"
 name="超星文件下载器"
-bin_path="$dist/$name"
+is_mac=0
+if [ "$(uname -s)" = "Darwin" ]; then is_mac=1; fi
+app_path="$dist/$name.app"
+if [ "$is_mac" -eq 1 ]; then
+  bin_path="$app_path/Contents/MacOS/$name"
+else
+  bin_path="$dist/$name"
+fi
 
 step() { printf '\n=== %s ===\n' "$1"; }
 fail() { printf '[FAIL] %s\n' "$1" >&2; exit 1; }
@@ -52,9 +60,19 @@ done
 [ -f "$spec" ] || fail "缺少 spec: $spec"
 echo "  ok  cx-download.spec"
 
-# ---------- 2. 图标（仅 macOS 的 .icns 用得上；Linux 的 ELF 不认图标）----------
+# ---------- 2. 图标 ----------
 step "2/5 图标"
-if [ -f "$icon" ]; then
+if [ "$is_mac" -eq 1 ]; then
+  # macOS 用 .icns；make_icon.py 在 darwin 上会顺带生成 app.icns
+  if [ -f "$here/app.icns" ]; then
+    echo "  ok  app.icns 已存在"
+  elif [ -f "$icon" ] && "$python" -c 'import PIL' >/dev/null 2>&1; then
+    echo "  app.icns 不存在，用 make_icon.py 生成"
+    "$python" "$here/make_icon.py" "$icon" || fail "make_icon.py 失败"
+  else
+    echo "  跳过：缺 app.icns 且没装 Pillow（pip install pillow 可补图标）"
+  fi
+elif [ -f "$icon" ]; then
   echo "  ok  app.ico 已存在"
 elif "$python" -c 'import PIL' >/dev/null 2>&1; then
   echo "  app.ico 不存在，用 make_icon.py 生成"
@@ -69,9 +87,16 @@ rm -rf "$dist" "$work"
 "$python" -m PyInstaller --noconfirm --clean \
   --distpath "$dist" --workpath "$work" "$spec" || fail "PyInstaller 打包失败"
 
-[ -f "$bin_path" ] || fail "没有产出 $bin_path"
-chmod +x "$bin_path" 2>/dev/null || true
-echo "  ok  $bin_path  ($(du -h "$bin_path" | cut -f1))"
+if [ "$is_mac" -eq 1 ]; then
+  [ -d "$app_path" ] || fail "没有产出 $app_path"
+  [ -f "$bin_path" ] || fail "没有产出可执行文件 $bin_path"
+  chmod +x "$bin_path" 2>/dev/null || true
+  echo "  ok  $app_path  ($(du -sh "$app_path" | cut -f1))"
+else
+  [ -f "$bin_path" ] || fail "没有产出 $bin_path"
+  chmod +x "$bin_path" 2>/dev/null || true
+  echo "  ok  $bin_path  ($(du -h "$bin_path" | cut -f1))"
+fi
 
 # ---------- 4. 冻结自检 ----------
 if [ "$skip_selftest" -eq 1 ]; then
@@ -101,10 +126,23 @@ fi
 
 # ---------- 5. 完成 ----------
 step "5/5 完成"
-echo "产物: $bin_path"
-cat <<'EOF'
+if [ "$is_mac" -eq 1 ]; then
+  echo "产物: $app_path"
+else
+  echo "产物: $bin_path"
+fi
+if [ "$is_mac" -eq 1 ]; then
+  cat <<'EOF'
+提醒:
+  - 双击 .app 打开；未签名/未公证，首次可能需要在访达里右键 → 打开
+  - 分发请压成 zip（ditto -c -k --sequesterRsrc --keepParent），保留 .app 的权限与签名
+  - 自检跑的是 .app 内部的 Contents/MacOS/ 可执行文件
+EOF
+else
+  cat <<'EOF'
 提醒:
   - onefile 每次启动会解压到临时目录，首次慢几秒
   - Linux 需要系统提供 Tk 运行库（libtk8.6 / libtcl8.6），打包机上装了才能收进包
   - 桌面集成可用 packaging/cx-downloader.desktop（按需改 Exec 路径）
 EOF
+fi

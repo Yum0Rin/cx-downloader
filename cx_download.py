@@ -99,7 +99,7 @@ UA = (
     "(KHTML, like Gecko) Chrome/152.0.0.0 Safari/537.36"
 )
 
-__version__ = "1.4.10"
+__version__ = "1.4.11"
 GITHUB_REPO = "Yum0Rin/cx-downloader"
 GITHUB_URL = f"https://github.com/{GITHUB_REPO}"
 RELEASES_URL = f"{GITHUB_URL}/releases/latest"
@@ -266,6 +266,7 @@ def fetch_status(oid: str, cookie: str | None, timeout: int, retries: int = 3) -
         "Accept": "application/json, text/javascript, */*; q=0.01",
         "X-Requested-With": "XMLHttpRequest",
     }
+    cookie = sanitize_cookie_header(cookie)
     if cookie:
         headers["Cookie"] = cookie
 
@@ -300,6 +301,7 @@ def download(url: str, dest: str, timeout: int, retries: int = 3,
     """
     tmp = dest + ".tmp"
     base_headers = {"User-Agent": UA, "Referer": "https://mooc1.chaoxing.com/"}
+    cookie = sanitize_cookie_header(cookie)
     if cookie:
         base_headers["Cookie"] = cookie
     last: Exception | None = None
@@ -672,6 +674,51 @@ def cookie_count(cookie: str | None) -> int:
     return len(cookie_name_set(cookie))
 
 
+# cookie 名和值只能走 ASCII；粘贴时混进中文标点、省略号（…）、全角空格，
+# 或者整段复制不完整被截断，urllib 会在发请求那一刻以 latin-1 编码失败：
+#   'latin-1' codec can't encode character '\u2026' ... ordinal not in range(256)
+_COOKIE_BAD_CHARS = re.compile(r"[^\x20-\x7e]")
+
+
+def cookie_unsafe_chars(cookie: str | None) -> list[str]:
+    """Cookie 里不能进 HTTP 头的字符（去重、保序），只用于给用户报原因。"""
+    out: list[str] = []
+    for ch in cookie or "":
+        if ch in "\r\n\t" or " " <= ch <= "~":
+            continue
+        if ch not in out:
+            out.append(ch)
+    return out
+
+
+def sanitize_cookie_header(cookie: str | None) -> str:
+    """把 Cookie 清成 HTTP 头能发送的纯 ASCII，按分号逐段检查。
+
+    含非 ASCII 字符的段整段丢弃 —— 常见来源是复制时被「…」截断了中间内容，
+    拼回去也是错的；其余合法段照常保留。顺带剥掉粘贴时带上的 `Cookie:` 前缀、
+    把全角分号换成半角、同名只留第一个（和 cookie_header_from_rows 一致）。
+    """
+    if not cookie:
+        return ""
+    s = str(cookie).replace("\r", " ").replace("\n", " ")
+    s = re.sub(r"(?i)^\s*cookie\s*:\s*", "", s)
+    s = s.replace("；", ";")
+    parts: list[str] = []
+    names: set[str] = set()
+    for seg in s.split(";"):
+        seg = seg.strip()
+        if not seg or "=" not in seg:
+            continue
+        name = seg.split("=", 1)[0].strip()
+        if not name or name in names:
+            continue
+        if _COOKIE_BAD_CHARS.search(seg):
+            continue
+        names.add(name)
+        parts.append(seg)
+    return "; ".join(parts)
+
+
 def cookie_ticket_brief(cookie: str | None) -> str:
     """给「登录态」那一行用的极短结论（这一行会被卡片宽度裁掉，字越少越好）。
 
@@ -900,6 +947,7 @@ def _get_text(url: str, cookie: str | None, timeout: int,
     }
     if referer:
         headers["Referer"] = referer
+    cookie = sanitize_cookie_header(cookie)
     if cookie:
         headers["Cookie"] = cookie
     last: Exception | None = None
@@ -1290,6 +1338,7 @@ def remote_probe(url: str, cookie: str | None = None, timeout: int = 60,
         "Referer": "https://mooc1.chaoxing.com/",
         "Range": f"bytes=0-{nbytes - 1}",
     }
+    cookie = sanitize_cookie_header(cookie)
     if cookie:
         headers["Cookie"] = cookie
     req = urllib.request.Request(url, headers=headers)

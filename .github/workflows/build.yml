@@ -71,14 +71,25 @@ jobs:
           Copy-Item "dist\超星文件下载器.exe" $asset -Force
           Write-Host "$asset  ($([math]::Round((Get-Item $asset).Length/1MB,1)) MB)"
 
-      - name: 规范产物名（Linux / macOS）
-        if: matrix.platform != 'windows'
+      - name: 规范产物名（Linux）
+        if: matrix.platform == 'linux'
         shell: bash
         run: |
           mkdir -p out
-          asset="out/cx-downloader-${GITHUB_REF_NAME}-${{ matrix.platform }}"
+          asset="out/cx-downloader-${GITHUB_REF_NAME}-linux"
           cp "dist/超星文件下载器" "$asset"
           chmod +x "$asset"
+          ls -lh "$asset"
+
+      # macOS 产物是 .app 目录，用 ditto 压成 zip（保留符号链接、权限与签名）；
+      # 解压后得到「超星文件下载器.app」。zip 名保持纯 ASCII，别把中文交给上传步骤。
+      - name: 规范产物名（macOS）
+        if: matrix.platform == 'macos'
+        shell: bash
+        run: |
+          mkdir -p out
+          asset="out/cx-downloader-${GITHUB_REF_NAME}-macos.zip"
+          ditto -c -k --sequesterRsrc --keepParent "dist/超星文件下载器.app" "$asset"
           ls -lh "$asset"
 
       - name: 上传构建产物
@@ -100,13 +111,13 @@ jobs:
           gh release create $tag --title $tag --generate-notes 2>$null
           gh release upload $tag $asset --clobber
 
-      - name: 挂到 Release（Linux / macOS）
-        if: startsWith(github.ref, 'refs/tags/') && matrix.platform != 'windows'
+      - name: 挂到 Release（Linux）
+        if: startsWith(github.ref, 'refs/tags/') && matrix.platform == 'linux'
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          asset="out/cx-downloader-${GITHUB_REF_NAME}-${{ matrix.platform }}"
+          asset="out/cx-downloader-${GITHUB_REF_NAME}-linux"
           # 三个平台并行跑，Release 可能已被别的 job 建好 —— 建失败不算错
           gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --generate-notes 2>/dev/null || true
           gh release upload "$GITHUB_REF_NAME" "$asset" --clobber
@@ -125,3 +136,14 @@ jobs:
                 || echo "::warning::Release notes 更新失败（不影响产物）"
             fi
           fi
+
+      - name: 挂到 Release（macOS）
+        if: startsWith(github.ref, 'refs/tags/') && matrix.platform == 'macos'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          asset="out/cx-downloader-${GITHUB_REF_NAME}-macos.zip"
+          # 三个平台并行跑，Release 可能已被别的 job 建好 —— 建失败不算错
+          gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --generate-notes 2>/dev/null || true
+          gh release upload "$GITHUB_REF_NAME" "$asset" --clobber
