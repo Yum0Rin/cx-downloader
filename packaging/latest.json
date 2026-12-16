@@ -1,46 +1,46 @@
 {
-  "version": "1.4.11",
-  "tag": "v1.4.11",
-  "name": "v1.4.11",
-  "body": "\n### 新增\n\n- **macOS 产物改为 `.app`**：Release 里的 macOS 包从无扩展名单文件改成\n  `cx-downloader-<版本>-macos.zip`，解压得到「超星文件下载器.app」，可拖进「应用程序」双击打开。\n  打包改用 PyInstaller `BUNDLE`（含 Info.plist 与 `app.icns` 图标），CI 用 `ditto` 压缩保留权限与签名。\n  Windows / Linux 仍是单文件。\n\n### 修复\n\n- **「换号」弹窗缺少「用 Firefox 自动」**：Firefox 只读到残缺票（没有 UID/_uid）时账号列表为空，\n  弹窗此前会直接结束，连「用 Firefox 自动」和「让 Firefox 开启实时读取」按钮都不显示。\n  现在这两个按钮始终显示。\n- **手动 Cookie 触发 `latin-1` 编码报错**：粘贴的 Cookie 混入非 ASCII 字符（如复制截断带上的 `…`）时，\n  发请求会抛出 `'latin-1' codec can't encode character '\\u2026' ... ordinal not in range(256)`。\n  现在会按分号逐段检查，忽略含非法字符的项并在日志里提示（请求层对所有来源的 Cookie 统一兜底清洗），\n  不再中断扫描/课程列表读取；登录失败时会提示回浏览器重新完整复制 Cookie。\n\n",
-  "url": "https://github.com/Yum0Rin/cx-downloader/releases/tag/v1.4.11",
-  "published_at": "2026-12-15T06:11:19Z",
+  "version": "1.4.12",
+  "tag": "v1.4.12",
+  "name": "v1.4.12",
+  "body": "\n### 修复\n\n- **macOS 保存目录被隐私保护挡住导致「扫不出课件」**：未签名的 `.app` 访问「桌面 / 文稿 / 下载」时，\n  macOS 的 TCC 会返回 `[Errno 1] Operation not permitted`，扫描在本地查重阶段就抛「检查失败」，\n  而兜底文案又把它误报成「登录态只够打开课程页」，让人以为工具坏了。现在：\n  - 扫描 / 检查 / 下载**启动前预检保存目录**，被拒时直接给出「换目录或在系统设置里授权」的明确指引，不再甩锅登录态；\n  - macOS 的**默认保存目录改到 `~/超星下载`**（家目录下的普通子文件夹，不受 TCC 保护），开箱不再撞墙；\n  - `.app` 的 `Info.plist` 增加 `NSDesktop/Documents/DownloadsFolderUsageDescription`，首次访问这些目录时系统会弹授权框。\n\n### 变更\n\n- 「扫描完成，但没找到任何附件」的提示区分三种成因：登录态被拒 / 保存目录无权限 / 确实没课件，分别给对应处理办法。\n\n",
+  "url": "https://github.com/Yum0Rin/cx-downloader/releases/tag/v1.4.12",
+  "published_at": "2026-12-16T06:54:32Z",
   "assets": [
     {
-      "name": "cx-downloader-v1.4.11-linux",
-      "size": 32286960,
-      "sha256": "e4cf79639e4e668970dd02ba5eb1d24bee0180a4717d1327230dd82e594f0e8f",
-      "url": "https://gitee.com/yum0rin/cx-downloader-update/releases/download/v1.4.11/cx-downloader-v1.4.11-linux"
+      "name": "cx-downloader-v1.4.12-linux",
+      "size": 32291312,
+      "sha256": "e39df8e2eb8aee8c0dd339a1db01ed6891b3b95142d49f58719207052cda3173",
+      "url": "https://gitee.com/yum0rin/cx-downloader-update/releases/download/v1.4.12/cx-downloader-v1.4.12-linux"
     },
     {
-      "name": "cx-downloader-v1.4.11-linux",
-      "size": 32286960,
-      "sha256": "e4cf79639e4e668970dd02ba5eb1d24bee0180a4717d1327230dd82e594f0e8f",
-      "url": "https://github.com/Yum0Rin/cx-downloader/releases/download/v1.4.11/cx-downloader-v1.4.11-linux"
+      "name": "cx-downloader-v1.4.12-linux",
+      "size": 32291312,
+      "sha256": "e39df8e2eb8aee8c0dd339a1db01ed6891b3b95142d49f58719207052cda3173",
+      "url": "https://github.com/Yum0Rin/cx-downloader/releases/download/v1.4.12/cx-downloader-v1.4.12-linux"
     },
     {
-      "name": "cx-downloader-v1.4.11-macos.zip",
-      "size": 14043776,
-      "sha256": "bd2b7434c3ff402aa62b04eca26358cb4dab5c30b3b9c38a32cb3bf300f0eb83",
-      "url": "https://gitee.com/yum0rin/cx-downloader-update/releases/download/v1.4.11/cx-downloader-v1.4.11-macos.zip"
+      "name": "cx-downloader-v1.4.12-macos.zip",
+      "size": 14046423,
+      "sha256": "4bed1d46fe324a6b92bb3063c325e042db14977c5dea561a1465d556aa723dcd",
+      "url": "https://gitee.com/yum0rin/cx-downloader-update/releases/download/v1.4.12/cx-downloader-v1.4.12-macos.zip"
     },
     {
-      "name": "cx-downloader-v1.4.11-macos.zip",
-      "size": 14043776,
-      "sha256": "bd2b7434c3ff402aa62b04eca26358cb4dab5c30b3b9c38a32cb3bf300f0eb83",
-      "url": "https://github.com/Yum0Rin/cx-downloader/releases/download/v1.4.11/cx-downloader-v1.4.11-macos.zip"
+      "name": "cx-downloader-v1.4.12-macos.zip",
+      "size": 14046423,
+      "sha256": "4bed1d46fe324a6b92bb3063c325e042db14977c5dea561a1465d556aa723dcd",
+      "url": "https://github.com/Yum0Rin/cx-downloader/releases/download/v1.4.12/cx-downloader-v1.4.12-macos.zip"
     },
     {
-      "name": "cx-downloader-v1.4.11-windows.exe",
-      "size": 15190310,
-      "sha256": "ad4f312e69ce5e71f83822b2808d50fac2dc0b7f0cdefd40ff485cda6f20945a",
-      "url": "https://gitee.com/yum0rin/cx-downloader-update/releases/download/v1.4.11/cx-downloader-v1.4.11-windows.exe"
+      "name": "cx-downloader-v1.4.12-windows.exe",
+      "size": 15196112,
+      "sha256": "c1039b9b4eac5c881dd0c8357bc276e721f49897b9db790b4e2a3232c0667acc",
+      "url": "https://gitee.com/yum0rin/cx-downloader-update/releases/download/v1.4.12/cx-downloader-v1.4.12-windows.exe"
     },
     {
-      "name": "cx-downloader-v1.4.11-windows.exe",
-      "size": 15190310,
-      "sha256": "ad4f312e69ce5e71f83822b2808d50fac2dc0b7f0cdefd40ff485cda6f20945a",
-      "url": "https://github.com/Yum0Rin/cx-downloader/releases/download/v1.4.11/cx-downloader-v1.4.11-windows.exe"
+      "name": "cx-downloader-v1.4.12-windows.exe",
+      "size": 15196112,
+      "sha256": "c1039b9b4eac5c881dd0c8357bc276e721f49897b9db790b4e2a3232c0667acc",
+      "url": "https://github.com/Yum0Rin/cx-downloader/releases/download/v1.4.12/cx-downloader-v1.4.12-windows.exe"
     }
   ]
 }
