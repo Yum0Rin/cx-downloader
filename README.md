@@ -76,6 +76,17 @@
 xattr -dr com.apple.quarantine "/Applications/超星文件下载器.app"
 ```
 
+**3. 保存目录（mac 用户务必看一眼）**
+
+macOS 对「桌面 / 文稿(Documents) / 下载(Downloads)」这三个文件夹有隐私保护（TCC）。
+本工具未做苹果公证，**把保存目录设在这三处时，扫描/下载会报 `[Errno 1] Operation not permitted`**，
+表现就是「扫不出任何课件」。从 v1.4.12 起，程序会在扫描/下载前预检目录并给出明确提示。两种解决方式：
+
+- **换目录**（最省事）：点「选择…」把保存目录放到这三处以外，例如家目录下的 `~/超星下载`
+  （v1.4.12 起 macOS 默认落点就是这里，不受保护）。
+- **授权**：系统设置 → 隐私与安全性 → 「文件与文件夹」（或「完整磁盘访问权限」）里，
+  允许「超星文件下载器」访问桌面/文稿/下载。首次访问这些目录时系统也会弹授权框，点「好」即可。
+
 <details>
 <summary>常见报错对照</summary>
 
@@ -83,6 +94,7 @@ xattr -dr com.apple.quarantine "/Applications/超星文件下载器.app"
 | --- | --- |
 | 「无法打开，因为无法验证开发者」/「已损坏」 | Gatekeeper 拦截未签名程序：右键 →「打开」，或用上面的方式 B |
 | `Bad CPU type in executable` | 官方包是 **arm64**（Apple 芯片）。Intel Mac 请用下面的「方式二」跑源码 |
+| 扫描/下载报 `[Errno 1] Operation not permitted: '/Users/.../Desktop/...'` | macOS 隐私保护挡住了桌面/文稿/下载：把保存目录换到这三处以外，或在「系统设置 → 隐私与安全性」里授权（见上面「保存目录」一节） |
 | 扫描日志报 `CERTIFICATE_VERIFY_FAILED` / `self-signed certificate` | v1.4.8 起已内置修复，不用再手动设环境变量。老版本可临时用 `SSL_CERT_FILE=/etc/ssl/cert.pem` 启动 |
 | 日志报 `'latin-1' codec can't encode character '\u2026'` | v1.4.11 起会自动忽略含非 ASCII 字符（常见是复制时带上的 `…`）的 Cookie 项并给提示；请回浏览器 F12 重新完整复制 Cookie |
 
@@ -325,6 +337,7 @@ python packaging/make_update_manifest.py `
 - **不支持 Chrome / Edge 自动读 Cookie**：加密方案不稳定，而且读浏览器 cookie 库容易被杀软拦。
 - **自动读登录态只认 Firefox**，其它浏览器请手贴 Cookie。
 - **macOS 包未签名、未公证**：首次打开要右键 →「打开」；官方包是 arm64，Intel Mac 请跑源码。
+  保存目录若设在「桌面/文稿/下载」，会因系统隐私保护报 `Operation not permitted`，请换目录或授权（见安装步骤）。
 - **Linux 包依赖系统 Tk 运行库**；极简发行版请改用源码方式。
 
 ## 命令行版

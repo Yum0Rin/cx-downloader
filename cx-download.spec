@@ -110,6 +110,11 @@ if sys.platform == "darwin":
             "NSHighResolutionCapable": True,
             "LSMinimumSystemVersion": "10.15",
             "CFBundleDisplayName": "超星文件下载器",
+            # macOS TCC：未签名 app 碰桌面/文稿/下载会被判 EPERM。带上用途声明后，
+            # 首次访问这些目录会弹系统授权框（用户拒绝仍可把保存目录换到别处）。
+            "NSDesktopFolderUsageDescription": "把下载的学习通课件保存到你选择的目录，若选在桌面需要授权。",
+            "NSDocumentsFolderUsageDescription": "把下载的学习通课件保存到你选择的目录，若选在文稿需要授权。",
+            "NSDownloadsFolderUsageDescription": "把下载的学习通课件保存到你选择的目录，若选在下载需要授权。",
         },
     )
 else:

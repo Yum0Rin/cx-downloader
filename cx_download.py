@@ -99,7 +99,7 @@ UA = (
     "(KHTML, like Gecko) Chrome/152.0.0.0 Safari/537.36"
 )
 
-__version__ = "1.4.11"
+__version__ = "1.4.12"
 GITHUB_REPO = "Yum0Rin/cx-downloader"
 GITHUB_URL = f"https://github.com/{GITHUB_REPO}"
 RELEASES_URL = f"{GITHUB_URL}/releases/latest"
@@ -924,6 +924,42 @@ class LoginRequired(RuntimeError):
     """服务器返回的是登录页 —— 链接本身不含登录态，缺 cookie 就会这样。"""
 
 
+class DirAccessError(RuntimeError):
+    """保存目录读不了/写不了 —— macOS 上多半是 TCC 隐私保护挡住了桌面/文稿/下载。"""
+
+
+def _dir_perm_msg(path: str, err: Exception) -> str:
+    if sys.platform == "darwin":
+        return (f"没有权限访问保存目录：{path}（macOS 隐私保护）。\n"
+                "请二选一：① 系统设置 → 隐私与安全性 → 「文件与文件夹」"
+                "（或「完整磁盘访问权限」）里，允许「超星文件下载器」访问桌面/文稿/下载；"
+                "② 把保存目录换到这三处以外的位置（例如个人文件夹下新建一个目录）。")
+    return (f"没有权限访问保存目录：{path}（{err}）。"
+            "请换一个有读写权限的目录再试。")
+
+
+def preflight_dir(path: str) -> None:
+    """扫描/下载前先确认保存目录能用；被系统拒绝时抛 DirAccessError（带授权指引）。
+
+    只做「建目录 + 写一个空探针」，不碰已有内容。其它 OSError（磁盘满等）留给后续流程。
+    """
+    if not path:
+        return
+    try:
+        os.makedirs(path, exist_ok=True)
+    except PermissionError as e:
+        raise DirAccessError(_dir_perm_msg(path, e)) from e
+    probe = os.path.join(path, ".cx_write_probe")
+    try:
+        with open(probe, "wb"):
+            pass
+        os.remove(probe)
+    except PermissionError as e:
+        raise DirAccessError(_dir_perm_msg(path, e)) from e
+    except OSError:
+        pass
+
+
 # 判定「拿到的是登录页」的几个特征。超星未登录时统一跳到 passport 登录页。
 LOGIN_MARKERS = (
     "<title>用户登录</title>",
@@ -1516,7 +1552,11 @@ def find_local_course_dir(base: str, course_name: str, courseid: str = "") -> st
     if not tn:
         return ""
     best, best_score = "", 0.0
-    for d in os.listdir(base):
+    try:
+        entries = os.listdir(base)
+    except PermissionError as e:
+        raise DirAccessError(_dir_perm_msg(base, e)) from e
+    for d in entries:
         p = os.path.join(base, d)
         if not os.path.isdir(p):
             continue

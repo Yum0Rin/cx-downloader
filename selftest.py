@@ -43,6 +43,7 @@ REQUIRED_CORE_ATTRS = [
     "platform_tag", "asset_matches_platform", "asset_source",
     "pick_update_urls", "pick_release_page", "UPDATE_SOURCE_KEYS",
     "sanitize_cookie_header",
+    "preflight_dir", "DirAccessError",
 ]
 
 # 合成样例（不是真实 Release）：验证「境外不通时走境内清单」的解析链路，

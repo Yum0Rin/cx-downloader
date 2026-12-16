@@ -197,7 +197,12 @@ def self_update_script(new_exe: str, old: str, pid: int, ver: str) -> str:
         ":quit\r\n"
         '(goto) 2>nul & del "%~f0"\r\n'
     )
-DEFAULT_OUT = os.path.join(os.path.expanduser("~"), "Downloads", "超星下载")
+if sys.platform == "darwin":
+    # macOS 的 ~/Downloads、~/Desktop、~/Documents 都受 TCC 隐私保护，未签名的 .app
+    # 开箱就会被 EPERM 挡住。默认落点放到家目录下的普通子文件夹（不受保护）。
+    DEFAULT_OUT = os.path.join(os.path.expanduser("~"), "超星下载")
+else:
+    DEFAULT_OUT = os.path.join(os.path.expanduser("~"), "Downloads", "超星下载")
 
 # ---------------------------------------------------------------- 配色
 # 点石国风五色（朱砂 / 黛蓝 / 石青 / 米白 / 墨）做成明暗两套，
@@ -1272,6 +1277,7 @@ class App(ctk.CTk):
         self._auth_invalid = False            # 服务器明确表示没登录
         self._auth_used = ""                  # 这次实际生效的登录态来源（回退时非空）
         self._scan_login_failed = False       # 本次扫描是否因登录态中断
+        self._dir_perm_hit = False            # 本次扫描是否因保存目录无权限失败
         self._checking_local = False          # 当前这轮是不是「扫描/检查」而不是普通下载
         self._scanning_all = False            # 当前这轮是不是「全部课程」
         self._all_reports: list[dict] = []    # 全部课程逐门汇总，最后出总结果
@@ -3147,6 +3153,26 @@ class App(ctk.CTk):
         return (f"{os.path.abspath(self.outdir.get())}|{self._levels_on()}"
                 f"|{MODE_LABELS.get(self.mode.get(), 'orig')}")
 
+    def _preflight_outdir(self) -> bool:
+        """扫描/下载前确认保存目录可读写；被系统拒绝时给清晰提示并返回 False。
+
+        macOS 上把目录选在桌面/文稿/下载，未签名的 .app 会拿到 EPERM —— 与其让它在
+        查重时崩成「检查失败」再误报成登录态，不如启动前就讲清楚怎么授权或换目录。
+        """
+        base = os.path.abspath(self.outdir.get())
+        try:
+            core.preflight_dir(base)
+        except core.DirAccessError as e:
+            self._dir_perm_hit = True
+            self.log(str(e), "err")
+            if sys.platform == "darwin":
+                messagebox.showwarning("macOS 权限：无法访问保存目录", str(e))
+            return False
+        except OSError as e:
+            self.log(f"保存目录不可用：{base}（{e}）", "err")
+            return False
+        return True
+
     def _job_dir(self, base: str, t: dict) -> str:
         """按勾选的层级拼出这一项的落点目录。勾中哪级才建哪级。"""
         return course_path(base, t.get("subdir"), t.get("group"),
@@ -3303,6 +3329,9 @@ class App(ctk.CTk):
             return
         base = os.path.abspath(self.outdir.get())
         self.scan_key = self._dir_key()
+        self._dir_perm_hit = False
+        if not self._preflight_outdir():
+            return
 
         self._clear_tasks()
         self._checking_local = False
@@ -3582,6 +3611,9 @@ class App(ctk.CTk):
             return
         base = os.path.abspath(self.outdir.get())
         self.scan_key = self._dir_key()
+        self._dir_perm_hit = False
+        if not self._preflight_outdir():
+            return
         self._clear_tasks()
         self._checking_local = True
         self._scanning_all = True
@@ -3616,6 +3648,10 @@ class App(ctk.CTk):
                             ck, url, base, self.timeout, progress=lambda m: say(m)))
                 except core.LoginRequired:
                     self.q.put(("need_login", None))
+                    continue
+                except core.DirAccessError as e:
+                    self._dir_perm_hit = True
+                    say(f"  {e}", "err")
                     continue
                 except Exception as e:  # noqa: BLE001
                     say(f"  检查失败：{e}", "err")
@@ -3664,6 +3700,10 @@ class App(ctk.CTk):
                     eff_ck = ck_of(cands, used)
                 except core.LoginRequired:
                     self.q.put(("need_login", None))
+                    continue
+                except core.DirAccessError as e:
+                    self._dir_perm_hit = True
+                    say(f"{e}", "err")
                     continue
                 except Exception as e:  # noqa: BLE001
                     say(f"检查失败：{e}", "err")
@@ -3754,6 +3794,10 @@ class App(ctk.CTk):
         elif self._scan_login_failed:
             self.log("扫描中断：登录态被服务端拒了。浏览器里退出学习通再重新登录一次，"
                      "回来点「换号」重选账号，然后再点「扫描」。", "err")
+        elif self._dir_perm_hit:
+            self.log("扫描没出结果：保存目录没有访问权限（见上面红色提示）。"
+                     "macOS 上多半是隐私保护挡住了桌面/文稿/下载，"
+                     "请在「系统设置 → 隐私与安全性」里授权，或把保存目录换到别处再扫。", "err")
         else:
             # 「能扫但什么都没有」最常见的成因是登录态只活了一半：课程页打得开、
             # 章节卡片返回的却是登录页，抓不到附件也不报错。指个方向，别让人以为老师没传。
@@ -3854,6 +3898,8 @@ class App(ctk.CTk):
         auto_skip = bool(self.auto_skip.get())
         cookie, cookie_src = self._resolve_cookie()
 
+        if not self._preflight_outdir():
+            return
         for _, _, d, _, _ in job_list:
             os.makedirs(d, exist_ok=True)
 
